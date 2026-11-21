@@ -44,6 +44,8 @@
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><span>Εντολές παραγωγής</span></a>
       <a class="nav-item" href="#customers" data-view="customers">
         <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4-9-4zM3 7v10l9 4 9-4V7M12 11v10"/></svg><span>Παραγγελίες πελατών</span></a>
+      <a class="nav-item" href="#alerts" data-view="alerts">
+        <svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg><span>Ειδοποιήσεις</span></a>
       <a class="nav-item" href="#machines" data-view="machines">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span>Μηχανές</span></a>
     </nav>
@@ -163,6 +165,38 @@
           <button class="btn primary" type="submit">Αναζήτηση</button>
         </form>
         <div id="customers-list" class="grid"></div>
+      </section>
+
+      <!-- Ειδοποιήσεις (idle machines → Web Push) -->
+      <section id="view-alerts" class="view" hidden>
+        <div class="card">
+          <div class="card-h"><div class="m-ico"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg></div>
+            <div class="grow"><div class="c-title">Ειδοποιήσεις σε αυτή τη συσκευή</div><div class="c-sub" id="al-status">—</div></div>
+            <label class="switch" title="Ενεργοποίηση / απενεργοποίηση"><input id="al-enable" type="checkbox" aria-label="Ειδοποιήσεις σε αυτή τη συσκευή" /></label>
+          </div>
+          <p class="hint" id="al-ios" hidden style="margin:12px 0 0">Στο iPhone / iPad οι ειδοποιήσεις λειτουργούν μόνο αφού <b>εγκαταστήσετε την εφαρμογή</b> (μενού → «Εγκατάσταση εφαρμογής» → Προσθήκη στην οθόνη Αφετηρίας) και την ανοίξετε από εκεί — iOS 16.4 ή νεότερο.</p>
+          <div class="form" style="margin-top:14px">
+            <div class="field full"><label>Όριο αδράνειας</label>
+              <div class="toolbar" style="margin:0">
+                <div class="seg" role="radiogroup" aria-label="Όριο αδράνειας" id="al-thr">
+                  <button type="button" role="radio" data-min="10">10′</button><button type="button" role="radio" data-min="15">15′</button>
+                  <button type="button" role="radio" data-min="20">20′</button><button type="button" role="radio" data-min="30">30′</button>
+                  <button type="button" role="radio" data-min="45">45′</button><button type="button" role="radio" data-min="60">1ω</button>
+                  <button type="button" role="radio" data-min="90">1½ω</button>
+                </div>
+                <div class="unit" style="width:130px"><input id="al-thr-custom" class="input" type="text" inputmode="numeric" aria-label="Όριο σε λεπτά" /><span>λεπτά</span></div>
+              </div>
+            </div>
+            <div class="field full"><label>Φάσεις</label><div class="chips" id="al-phases" style="margin:0"></div></div>
+            <div id="al-error" class="form-error" role="alert"></div>
+            <div class="form-actions"><button type="button" class="btn" id="al-test">Δοκιμαστική ειδοποίηση</button></div>
+          </div>
+        </div>
+
+        <div class="sec-head" style="margin-top:22px"><h2>Τώρα</h2><span class="grow"></span>
+          <button type="button" class="btn" id="al-check">Έλεγχος τώρα</button></div>
+        <div id="al-now" class="grid"></div>
+        <p class="hint" id="al-last" style="margin-top:12px"></p>
       </section>
 
       <!-- Μηχανές -->

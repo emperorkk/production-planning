@@ -94,7 +94,11 @@ worker/
     ├── data.js                   ← /api/data (DATASETS whitelist + params), /api/save (validOrder)
     ├── record.js                 ← /api/record (RECORDS whitelist: RSRC + LOCATEINFO)
     ├── calendar.js               ← /api/calendar (ACTIONS: get | weeks | create | save | fill)
-    └── production.js             ← /api/machine (setData RSRC: SETUPTIME, MPRDQTY), /api/move (dates via SaveSchedule, ≤10 orders)
+    ├── production.js             ← /api/machine (setData RSRC: SETUPTIME, MPRDQTY), /api/move (dates via SaveSchedule, ≤10 orders)
+    ├── locks.js                  ← /api/order-locks (SetOrderLocks, full access)
+    └── notify.js                 ← /api/push/* (key, subscribe, unsubscribe, settings, test, check)
+worker/push.js                    ← Web Push with WebCrypto only: VAPID (keys generated once, KV vapid:keys) + RFC 8291 aes128gcm
+worker/alerts.js                  ← idle-machine check (cron every 10′, service account) → push to subscribed devices
 soft1/Foxline.planning.js         ← Soft1 AJS web service — ALL SQL — paste into Soft1
 legacy/embedded/                  ← DEPRECATED x=external planner — FROZEN
 scripts/sync-to-softone.mjs       ← LEGACY: legacy/embedded → C:\SoftOne\Vlachos Bros\ (npm run sync-embedded-legacy)
@@ -118,7 +122,9 @@ handover.md                       ← this file
 | `SOFT1_COMPANY` / `SOFT1_BRANCH` | empty → use the `objs[]` entry Soft1 returns at login |
 | `SOFT1_JS_SCRIPT` | `Foxline.planning` |
 
-No Worker secrets are needed (`SESSION_SECRET` is NOT used — sessions are random ids in KV).
+Sessions need no secret (`SESSION_SECRET` is NOT used — sessions are random ids in KV).
+**Worker secrets for the idle notifications (v0.10):** `SOFT1_SVC_USERNAME`, `SOFT1_SVC_PASSWORD` — a dedicated Soft1 web account (read-only use) that the 10-minute cron logs in with (appId `SOFT1_SVC_APP_ID`, default the production appId 1200). Set them in the Cloudflare dashboard (Workers → production-planning → Settings → Variables and Secrets → type *Secret*) or `npx wrangler secret put SOFT1_SVC_USERNAME`. Secrets survive deploys.
+**Cron:** `wrangler.jsonc` `triggers.crons = ["*/10 * * * *"]` → `scheduled()` in `worker/index.js` → `worker/alerts.js runAlerts`.
 
 ---
 
@@ -243,6 +249,7 @@ Implementation notes:
 | 0.8.1 | Planner Excel: «Αρ. εντολής» (FINCODE) next to the order id (sheets Πρόγραμμα + Παραγγελίες); AJS orders select returns `fincode` |
 | 0.9.0 | Planner: **reserve machine (`FINDOC.BOOL01`) / lock production day (`BOOL02`)** via right-click (AJS `SetOrderLocks`, `/api/order-locks`; enforced in drag/drop, auto-place, unschedule and server-side in `SaveSchedule`); printing (1xxx) keeps its machine as the suggested one; auto-place continues into following weeks and creates missing calendars (after asking); order materials (`GetOrderMaterials`). Production app: state counters as filters, (i) «Πώς υπολογίζεται» per page, lock chips in Πρόγραμμα ημέρας |
 | 0.9.1 | Planner: order cards coloured per production phase (+ matching dot in the Gantt phase headers); STAGELINES confirmed |
+| 0.10.0 | **Idle-machine notifications** (Web Push to phones/desktops): per-device threshold (≥ 10′) and phases; cron every 10′ with a Soft1 service account (secrets `SOFT1_SVC_USERNAME/PASSWORD`); active shift + open order today + stop/no job; repeats every threshold |
 
 ### Status
 - ✅ Worker live at vbpp.onecode.win; login works against Vlachos Soft1; data loads (user reported speed + encoding issues → fixed).
@@ -289,6 +296,8 @@ Implementation notes:
 - Idle: day picker (dd/mm/yyyy). Production day 06:00→06:00; shift windows from `GetShifts` (1=06–14, 2=14–22, 3=22–06). Timeline per machine coloured by stage state (green production, amber setup, red stop, grey shift without work), chips with time per reason, utilisation %. Notifications: later.
 - Orders: search (fincode, item, customer, sales order, PO) + status chips + machine filter → order sheet (`GetOrderDetails` + rolls). Customers: search sales orders → their production orders.
 - **Πρόγραμμα ημέρας**: per machine the day's jobs in order (06:00→06:00) with ↑ / ↓. One step = swap with the neighbour: the pair keeps its outer window [first.start, second.end], each job keeps its (clock) duration, the gap between them is kept. Written immediately via `/api/move` → `SaveSchedule` with the loaded dates as optimistic lock; if one of the two fails, the written one is reverted. Locked: completed (MTRSTS 1) and started (has stage events) jobs. Note: durations are clock time, not shift-aware working time (the planner's `WorkTime`).
+- **Ειδοποιήσεις** (v0.10, `#alerts`): per device — enable (permission + PushManager.subscribe with the VAPID key from `/api/push/key`), threshold (presets 10′–1½ω or custom ≥ 10′), phases (all or chosen). «Δοκιμαστική ειδοποίηση», «Έλεγχος τώρα» (dry run of the cron logic, nothing sent), last automatic run. iPhone: only after installing the PWA (iOS ≥ 16.4).
+  **Rule (worker/alerts.js, Greek time):** machine in an **active calendar shift now** + **open order planned on it today** (PmGetDaySchedule, production day 06:00→06:00) + current state **stop or no job** (PmGetMachineNow + PmGetStageLines, same rules as the app incl. «Αναμονή Οδηγιών» = stop; unknown line = not alarmed) + idle ≥ threshold, counted from the later of the state change and the start of the current shift block. **Repeats at every multiple of the threshold** while idle (KV `pushlog:<sub>` remembers the step per idle episode). Uses only existing datasets (GetShifts, PmGetMachineNow, PmGetStageLines, PmGetDaySchedule) — no AJS change. Subscriptions in KV `pushsub:<sha256(endpoint)>` (endpoint host must be a real push service: FCM, Mozilla, Apple, WNS — the cron POSTs to it); expired ones (404/410) are deleted. Last run summary in KV `alerts:lastRun`.
 - Machines: list + edit sheet — **only setup time (`SETUPTIME`) and speed (`MPRDQTY`) are editable** (user decision); wait time / active / remarks read-only → `/api/machine` → native setData RSRC.
 - **Design system** (v0.8): light / dark / system theme (`src/theme.js`, `html[data-theme]`, stored in `localStorage pp-theme`; header ☾/☀ toggle + menu segment). Neutral zinc base, Vlachos red only as accent (light `#dc1f2b`, dark `#f0444e`); status green/amber/red/grey with soft tints. Inter (Greek) + JetBrains Mono for codes/times (Google Fonts). Sidebar ≥1024px, drawer on phones, bottom sheets, totals row (in production / setup / idle / kg today), machines grouped by phase (Vlachos: 2 printing, 3 laminating, 4 slitters, 1 bagger). Tokens at the top of `src/production.css`; login page uses the same CSS. Planner keeps its own look (decision: not restyled).
 - Icons: `icons/pm-*` from the Vlachos Bros site icon (512px mark) → PWA icons (`pm-icon-192/512`, `pm-maskable-512`), `pm-apple-180`, `pm-32`, header mark `pm-mark-64`. Planner keeps the old icon/manifest.

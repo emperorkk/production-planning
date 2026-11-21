@@ -132,6 +132,23 @@ npm run sync-embedded-legacy
 
 ---
 
+## Idle-machine notifications (Web Push)
+
+Διαχείριση παραγωγής → **Ειδοποιήσεις**: each device enables notifications and picks a threshold (≥ 10′) and phases.
+A Cloudflare cron (`*/10 * * * *`) checks Soft1 every 10 minutes and notifies when a machine is idle (stop / no job)
+longer than the threshold, during an active calendar shift, while it has an open production order planned today.
+
+Setup (once): create a dedicated **Soft1 web account** for the system and add it as Worker secrets:
+
+```bash
+npx wrangler secret put SOFT1_SVC_USERNAME
+npx wrangler secret put SOFT1_SVC_PASSWORD
+```
+
+(or Cloudflare dashboard → Workers → production-planning → Settings → Variables and Secrets, type *Secret*).
+It logs in with appId 1200 unless `SOFT1_SVC_APP_ID` is set. The VAPID push keys are generated automatically (KV).
+On iPhone/iPad notifications work only from the installed app (Add to Home Screen, iOS 16.4+).
+
 ## Security notes
 
 - No SQL crosses the wire. `/api/data` only forwards whitelisted dataset names + params; each AJS function validates its params (dates, ints) and takes the company from `X.SYS.COMPANY`. Any Soft1 user can call the AJS endpoint directly, so the AJS checks are the real boundary.

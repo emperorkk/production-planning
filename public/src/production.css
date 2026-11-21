@@ -340,3 +340,8 @@ button.card:active { transform: scale(.995); }
 .info dt:first-child { margin-top: 0; }
 .info dd { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
 .info dd b { color: var(--text); font-weight: 600; }
+
+/* Ειδοποιήσεις */
+.chip-btn { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; padding: 6px 12px; border-radius: 999px; cursor: pointer; }
+.chip-btn.on { background: var(--text); border-color: var(--text); color: var(--bg); }
+#al-thr-custom.bad { border-color: var(--accent); }

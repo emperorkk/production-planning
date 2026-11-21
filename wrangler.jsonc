@@ -42,6 +42,12 @@
     "SOFT1_JS_SCRIPT": "Foxline.planning"
   },
 
+  // Idle-machine notifications (worker/alerts.js) — every 10 minutes (lowest threshold = 10′).
+  // Needs the Worker secrets SOFT1_SVC_USERNAME / SOFT1_SVC_PASSWORD (Soft1 service web account).
+  "triggers": {
+    "crons": ["*/10 * * * *"]
+  },
+
   "observability": {
     "enabled": true
   }

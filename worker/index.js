@@ -17,6 +17,8 @@
  *   POST /api/machine       → native Soft1 setData RSRC (Διαχείριση παραγωγής)
  *   POST /api/move          → move production orders in time (dates only) via SaveSchedule
  *   POST /api/order-locks   → reserve machine (BOOL01) / lock day (BOOL02) via SetOrderLocks  (full access)
+ *   /api/push/*             → idle-machine push notifications (routes/notify.js)
+ *   scheduled (every 10′)   → alerts.js runAlerts: idle machines → Web Push to subscribed devices
  *
  * Access levels (worker/access.js): 'full' (appId 1199) = planner + production app,
  * 'production' (appId 1200) = production app only. Planner pages are desktop-only.
@@ -28,6 +30,8 @@ import { handleRecord }                        from './routes/record.js';
 import { handleCalendar }                      from './routes/calendar.js';
 import { handleMachineSave, handleMove }       from './routes/production.js';
 import { handleOrderLocks }                    from './routes/locks.js';
+import { handlePush }                          from './routes/notify.js';
+import { runAlerts }                           from './alerts.js';
 import { getSession }                          from './session.js';
 import { sessionAccess, homeFor, isMobileRequest, PLANNER_PAGES, PRODUCTION_HOME } from './access.js';
 import { VERSION }                             from './version.js';
@@ -71,6 +75,7 @@ export default {
       if (path === '/api/machine') return handleMachineSave(request, env);
       if (path === '/api/move')    return handleMove(request, env);
       if (path === '/api/order-locks') return handleOrderLocks(request, env);
+      if (path.startsWith('/api/push/')) return handlePush(request, env, path);
       if (path === '/api/record') return handleRecord(request, env);
       if (path === '/api/calendar') return handleCalendar(request, env);
       if (path === '/api/save')   return handleSave(request, env);
@@ -104,5 +109,10 @@ export default {
         headers: { 'content-type': 'application/json' }
       });
     }
+  },
+
+  // Cron trigger (wrangler.jsonc "triggers.crons", every 10 minutes): idle-machine notifications
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runAlerts(env));
   }
 };

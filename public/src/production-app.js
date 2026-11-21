@@ -14,7 +14,8 @@
     idle:      { title: 'Αδράνεια μηχανών' },
     orders:    { title: 'Εντολές παραγωγής' },
     customers: { title: 'Παραγγελίες πελατών' },
-    machines:  { title: 'Μηχανές' }
+    machines:  { title: 'Μηχανές' },
+    alerts:    { title: 'Ειδοποιήσεις' }
   };
   var DEFAULT_VIEW = 'running';
   var RUNNING_REFRESH_MS = 60000;
@@ -224,6 +225,7 @@
       case 'orders':    return searchOrders();
       case 'customers': return searchCustomers();
       case 'machines':  return loadMachineView(true);
+      case 'alerts':    initAlerts(); return loadAlerts();
     }
   }
 
@@ -801,6 +803,155 @@
     });
   }
 
+  // ── Ειδοποιήσεις: idle-machine Web Push on this device (worker/alerts.js) ──
+  var AL = { threshold: 30, phases: [], sub: null, busy: false, inited: false };
+
+  async function api(path, body) {
+    var res = await fetch(path, body === undefined ? { credentials: 'same-origin' } : {
+      method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin', body: JSON.stringify(body)
+    });
+    if (res.status === 401) { location.replace('/login.html'); throw new Error('Session expired'); }
+    var data = await res.json().catch(function () { return {}; });
+    if (!res.ok || data.error && !data.idle) throw new Error(data.error || ('HTTP ' + res.status));
+    return data;
+  }
+  function pushSupported() {
+    return Soft1Bridge.isWeb && 'serviceWorker' in navigator && 'PushManager' in global && 'Notification' in global;
+  }
+  function b64ToBytes(s) {
+    var b = atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), out = new Uint8Array(b.length);
+    for (var i = 0; i < b.length; i++) out[i] = b.charCodeAt(i);
+    return out;
+  }
+  function isIOS() { var ua = navigator.userAgent || ''; return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1); }
+  function standalone() { return (global.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; }
+
+  function paintAlerts() {
+    var st = $('al-status'), en = $('al-enable');
+    if (!Soft1Bridge.isWeb) { st.textContent = 'Διαθέσιμο μόνο στην online εφαρμογή'; en.disabled = true; }
+    else if (!pushSupported()) { st.textContent = isIOS() && !standalone() ? 'Εγκαταστήστε πρώτα την εφαρμογή (δείτε παρακάτω)' : 'Ο browser δεν υποστηρίζει ειδοποιήσεις'; en.disabled = true; }
+    else if (Notification.permission === 'denied') { st.textContent = 'Οι ειδοποιήσεις είναι αποκλεισμένες στις ρυθμίσεις του browser'; en.disabled = true; }
+    else { st.textContent = AL.sub ? 'Ενεργές · όριο ' + AL.threshold + '′ · ' + (AL.phases.length ? AL.phases.map(phaseLabel).join(', ') : 'όλες οι φάσεις') : 'Ανενεργές'; en.disabled = AL.busy; }
+    en.checked = !!AL.sub;
+    $('al-ios').hidden = !(isIOS() && !standalone());
+    var preset = [10, 15, 20, 30, 45, 60, 90].indexOf(AL.threshold) >= 0;
+    seg($('al-thr'), 'data-min', preset ? AL.threshold : '');
+    if (document.activeElement !== $('al-thr-custom')) $('al-thr-custom').value = preset ? '' : String(AL.threshold);
+    var phases = Object.keys(state.phaseNames).sort(function (a, b) { return (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0); });
+    $('al-phases').innerHTML = '<button type="button" class="chip-btn' + (AL.phases.length ? '' : ' on') + '" data-ph="">Όλες</button>' +
+      phases.map(function (p) {
+        return '<button type="button" class="chip-btn' + (AL.phases.indexOf(p) >= 0 ? ' on' : '') + '" data-ph="' + esc(p) + '" aria-pressed="' + (AL.phases.indexOf(p) >= 0) + '">' + esc(phaseLabel(p)) + '</button>';
+      }).join('');
+    $('al-test').disabled = !AL.sub || AL.busy;
+  }
+
+  async function loadAlerts() {
+    paintAlerts();
+    if (pushSupported()) {
+      try {
+        var reg = await navigator.serviceWorker.ready;
+        AL.sub = await reg.pushManager.getSubscription();
+        if (AL.sub) {
+          var st = await api('/api/push/settings', { endpoint: AL.sub.endpoint });
+          if (!st.subscribed) AL.sub = null;                 // browser has it, server does not → treat as off
+          else { AL.threshold = st.threshold; AL.phases = (st.phases || []).map(String); }
+          showLastRun(st.lastRun);
+        } else {
+          var s0 = await api('/api/push/settings', { endpoint: 'none' }).catch(function () { return {}; });
+          showLastRun(s0.lastRun);
+        }
+      } catch (e) { $('al-error').textContent = 'Σφάλμα: ' + (e.message || e); }
+    }
+    paintAlerts();
+  }
+
+  function showLastRun(r) {
+    $('al-last').textContent = !r ? 'Ο αυτόματος έλεγχος τρέχει κάθε 10 λεπτά.' :
+      'Τελευταίος αυτόματος έλεγχος: ' + DateFmt.dt(new Date(r.at)) + (r.error ? ' — σφάλμα: ' + r.error
+        : ' · αδρανείς μηχανές: ' + (r.idle || []).length + ' · ειδοποιήσεις: ' + (r.sent || 0)) + '. Τρέχει κάθε 10 λεπτά.';
+  }
+
+  async function saveAlertSettings() {
+    if (!AL.sub) { paintAlerts(); return; }
+    AL.busy = true; paintAlerts();
+    try {
+      var r = await api('/api/push/subscribe', { subscription: AL.sub.toJSON(), threshold: AL.threshold, phases: AL.phases });
+      AL.threshold = r.threshold; AL.phases = (r.phases || []).map(String);
+      toast('Οι ρυθμίσεις ειδοποιήσεων αποθηκεύτηκαν', 'success');
+    } catch (e) { $('al-error').textContent = 'Αποτυχία: ' + (e.message || e); }
+    finally { AL.busy = false; paintAlerts(); }
+  }
+
+  async function toggleAlerts(on) {
+    $('al-error').textContent = '';
+    AL.busy = true; paintAlerts();
+    try {
+      var reg = await navigator.serviceWorker.ready;
+      if (on) {
+        var perm = await Notification.requestPermission();
+        if (perm !== 'granted') throw new Error('Δεν δόθηκε άδεια για ειδοποιήσεις');
+        var key = await api('/api/push/key');
+        var sub = await reg.pushManager.getSubscription() ||
+                  await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key.publicKey) });
+        await api('/api/push/subscribe', { subscription: sub.toJSON(), threshold: AL.threshold, phases: AL.phases });
+        AL.sub = sub;
+        toast('Οι ειδοποιήσεις ενεργοποιήθηκαν σε αυτή τη συσκευή', 'success');
+      } else {
+        var cur = AL.sub || await reg.pushManager.getSubscription();
+        if (cur) { await api('/api/push/unsubscribe', { endpoint: cur.endpoint }).catch(function () {}); await cur.unsubscribe().catch(function () {}); }
+        AL.sub = null;
+        toast('Οι ειδοποιήσεις απενεργοποιήθηκαν', 'success');
+      }
+    } catch (e) {
+      $('al-error').textContent = 'Αποτυχία: ' + (e.message || e);
+    } finally { AL.busy = false; paintAlerts(); }
+  }
+
+  async function checkNow() {
+    var box = $('al-now');
+    if (!Soft1Bridge.isWeb) { box.innerHTML = empty('Διαθέσιμο μόνο στην online εφαρμογή.'); return; }
+    loading(true); $('al-check').disabled = true;
+    try {
+      var r = await api('/api/push/check', {});
+      if (r.error) { box.innerHTML = '<div class="error">' + esc(r.error) + '</div>'; return; }
+      box.innerHTML = (r.idle || []).map(function (x) {
+        return '<div class="card"><div class="card-h"><div class="m-ico">' + svg(phaseIcon(x.phase || '')) + '</div>' +
+          '<div class="grow"><div class="c-title">' + esc(x.name) + '</div><div class="c-sub">' + esc(x.state) + ' από ' + esc(x.idleFromHm) + ' · ' + x.orders + (x.orders === 1 ? ' εντολή' : ' εντολές') + ' σήμερα</div></div>' +
+          '<span class="pill idle">' + esc(dur(x.minutes)) + '</span></div></div>';
+      }).join('') || empty('Καμία μηχανή αδρανής πάνω από 10′ μέσα σε βάρδια, με εντολές σήμερα.');
+    } catch (e) { box.innerHTML = '<div class="error">Σφάλμα: ' + esc(e.message || e) + '</div>'; }
+    finally { loading(false); $('al-check').disabled = false; }
+  }
+
+  function initAlerts() {
+    if (AL.inited) return; AL.inited = true;
+    $('al-enable').addEventListener('change', function () { toggleAlerts(this.checked); });
+    $('al-thr').addEventListener('click', function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      AL.threshold = parseInt(b.getAttribute('data-min'), 10); saveAlertSettings();
+    });
+    $('al-thr-custom').addEventListener('change', function () {
+      var n = parseInt(this.value, 10);
+      if (!n || n < 10 || n > 1440) { this.classList.add('bad'); $('al-error').textContent = 'Όριο από 10 έως 1440 λεπτά'; return; }
+      this.classList.remove('bad'); $('al-error').textContent = '';
+      AL.threshold = n; saveAlertSettings();
+    });
+    $('al-phases').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ph]'); if (!b) return;
+      var p = b.getAttribute('data-ph');
+      if (!p) AL.phases = [];
+      else if (AL.phases.indexOf(p) >= 0) AL.phases = AL.phases.filter(function (x) { return x !== p; });
+      else AL.phases = AL.phases.concat([p]);
+      saveAlertSettings();
+    });
+    $('al-test').addEventListener('click', async function () {
+      if (!AL.sub) return;
+      try { await api('/api/push/test', { endpoint: AL.sub.endpoint }); toast('Στάλθηκε δοκιμαστική ειδοποίηση', 'success'); }
+      catch (e) { $('al-error').textContent = 'Αποτυχία: ' + (e.message || e); }
+    });
+    $('al-check').addEventListener('click', checkNow);
+  }
+
   // ── [i] «Πώς υπολογίζεται» — one summary per page ─────────────────────────
   // Plain-language explanation of every number on the page. Keep in sync with soft1/Foxline.planning.js (Pm*).
   var INFO = {
@@ -837,6 +988,13 @@
       ['Ποιες παραγγελίες', 'Παραγγελίες πελατών του Soft1 (τύπος παραστατικού 201). Χωρίς κείμενο: των τελευταίων 90 ημερών.'],
       ['x / y εντολές', 'Ολοκληρωμένες εντολές παραγωγής ÷ όλες οι εντολές παραγωγής που έχουν δημιουργηθεί από την παραγγελία· η μπάρα δείχνει το ίδιο ποσοστό.'],
       ['Παράδοση', 'Η νωρίτερη ημερομηνία παράδοσης των εντολών της παραγγελίας.']
+    ],
+    alerts: [
+      ['Πότε έρχεται ειδοποίηση', 'Όταν μια μηχανή είναι <b>σε στάση ή χωρίς εργασία</b> για περισσότερο από το όριό σας, <b>μέσα σε ενεργή βάρδια</b> του ημερολογίου παραγωγής και έχει <b>ανοιχτή εντολή προγραμματισμένη σήμερα</b> (ημέρα παραγωγής 06:00 → 06:00).'],
+      ['Πώς μετριέται η αδράνεια', 'Από την τελευταία καταγραφή σταδίου του χειριστή (στάση = διάλειμμα, χαμένος χρόνος, κλείσιμο βάρδιας, αναμονή οδηγιών· χωρίς εργασία = μετά την ολοκλήρωση ή χωρίς καταγραφή). Μετράει από την αλλαγή κατάστασης ή από την αρχή της βάρδιας, όποιο είναι αργότερα. Setup και παραγωγή δεν θεωρούνται αδράνεια.'],
+      ['Επανάληψη', 'Ξανά σε κάθε πολλαπλάσιο του ορίου όσο η μηχανή μένει αδρανής (π.χ. 30′, 60′, 90′…). Όταν δουλέψει και σταματήσει ξανά, η μέτρηση ξεκινά από την αρχή.'],
+      ['Συχνότητα', 'Ο έλεγχος γίνεται αυτόματα <b>κάθε 10 λεπτά</b>, ακόμα κι όταν η εφαρμογή είναι κλειστή· γι’ αυτό το ελάχιστο όριο είναι 10′ και μια ειδοποίηση μπορεί να έρθει έως 10′ μετά το όριο.'],
+      ['Ρυθμίσεις', 'Ανά συσκευή: όριο και φάσεις που σας ενδιαφέρουν. «Έλεγχος τώρα» δείχνει ποιες μηχανές πληρούν τα κριτήρια αυτή τη στιγμή (χωρίς να στείλει ειδοποίηση).']
     ],
     machines: [
       ['Τιμές', 'Από την καρτέλα της μηχανής στο Soft1. Ο Προγραμματισμός τις χρησιμοποιεί για τη διάρκεια μιας εργασίας: <b>setup + μέτρα ÷ ταχύτητα + αναμονή</b>.'],

@@ -15,3 +15,30 @@ self.addEventListener('fetch', function (e) {
       { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }));
 });
+
+// ── Idle-machine notifications (worker/alerts.js → Web Push) ─────────────────
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) { d = { title: 'Διαχείριση παραγωγής', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Διαχείριση παραγωγής', {
+    body: d.body || '',
+    tag: d.tag || undefined,          // same machine → replaces its previous notification
+    renotify: !!d.tag,
+    icon: '/icons/pm-icon-192.png',
+    badge: '/icons/pm-icon-192.png',
+    timestamp: d.ts || Date.now(),
+    data: { url: d.url || '/production.html#running' }
+  }));
+});
+
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || '/production.html#running';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (c.url.indexOf('/production.html') >= 0 && 'focus' in c) { c.navigate && c.navigate(url); return c.focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
+});
