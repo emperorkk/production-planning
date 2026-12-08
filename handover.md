@@ -1,7 +1,7 @@
 # HANDOVER — Production Planning (Vlachos Bros)
 
 > Read this first. It contains everything a new chat session needs to pick up where the previous one left off.
-> **Current version: v0.11.0** (live on `main`, last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
+> **Current version: v0.12.0** (branch `claude/youthful-brahmagupta-hfolsi`, pending merge to `main`; last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
 
 ---
 
@@ -164,7 +164,7 @@ Verified with a native getData of week 47:
 - Flags travel as a 21-char string `'S11 S12 S13 S21 … S73'` of 0/1 (`lines:[{rsrc, s}]`).
 
 ### Production progress — `CCCFXPRDOPRD`
-One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % = Σ`QTY1` / order `QTY1` (assumes same unit, kg). `QTY2` = produced metres per roll (v0.11: `producedMetres` = Σ`QTY2`, shown next to kg everywhere). Only the FINDOCs on the visible Gantt are requested.
+One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % (v0.12) = Σ`QTY2` / order `QTY2` (metres); kg (Σ`QTY1` / order `QTY1`) only when the order has no metres. `QTY2` = produced metres per roll (v0.11: `producedMetres` = Σ`QTY2`, shown next to kg everywhere). Only the FINDOCs on the visible Gantt are requested.
 
 ### Phase chain — `CCCFXPRNOMINAL`
 Lines `MTRL, LINENUM, RAW1MTRL..RAW4MTRL, PRDMTRL, STAGE, PRDQTY1, PRDQTY2`. `PRDMTRL` is produced from the RAWs. **Predecessor** of an order (mtrl X) = any order producing one of X's raws, with the same sales order when both are known. Violation = order starts before its predecessor ends.
@@ -248,6 +248,7 @@ Implementation notes:
 | 0.9.1 | Planner: order cards coloured per production phase (+ matching dot in the Gantt phase headers); STAGELINES confirmed |
 | 0.10.0 | Production app: **open / close production orders** (AJS `SetProdOrdStatus`, `/api/order-status`, full access only) — button on each card in Εντολές παραγωγής (also in a customer order's list), in the order sheet and as an icon in Πρόγραμμα ημέρας. Created (−1) → Άνοιγμα (Released 0) only; Released ⇄ Complete (Κλείσιμο / Επανάνοιγμα); never back to Created. Asks for confirmation. **Order metres** (`MTRLINES.QTY2` = linearMetres) shown next to kilos (`QTY1`) on every production-order card: Τρέχουσες (needs `PmGetMachineNow` → `L0.QTY2 AS linearMetres` — paste AJS), Εντολές παραγωγής, order sheet, Πρόγραμμα ημέρας, planner info card + Gantt tooltip. Produced stays kg only (until v0.11) |
 | 0.11.0 | **Produced metres** = Σ`CCCFXPRDOPRD.QTY2` next to produced kg: `producedMetres` in `GetProduction` / `_prodApply` (Pm* order rows, PmGetMachineNow), `metres` per roll in `GetProductionRolls`, `metres` per machine in `PmGetTodayProduction` — paste AJS. UI: «640 / 1.200 kg» + «12.800 / 24.000 m» on running / order cards, today's totals (KPI, phase header, idle machine card), order sheet + rolls table (m column), planner info card (Μέτρα column) and Gantt tooltip |
+| 0.12.0 | **Progress % in metres** (produced Σ`QTY2` / order `QTY2`, kg fallback when the order has no metres) everywhere: production app cards + sheet, planner Gantt bar/tooltip, info card. **Customer order cards: «Τελικό είδος» produced / ordered kg + %** — ordered = Σ`QTY1` of the sales-order item lines (`SODTYPE 51`), produced = Σ`CCCFXPRDOPRD.QTY1` of the linked production orders (`FINDOCS` = sales order) whose `MTRL` is one of those items (`PmSearchCustomerOrders` → `finalOrderedKg`, `finalProducedKg` — paste AJS). The card's bar is unchanged (completed / total production orders) |
 
 ### Status
 - ✅ Worker live at vbpp.onecode.win; login works against Vlachos Soft1; data loads (user reported speed + encoding issues → fixed).

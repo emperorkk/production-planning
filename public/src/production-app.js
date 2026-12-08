@@ -86,6 +86,12 @@
     if (!p && !o) return '';
     return '<span class="m2">' + num(p) + (o ? ' / ' + num(o) : '') + ' m</span>';
   }
+  // Progress % of a production order: produced metres / order metres (QTY2); kg (QTY1) when the order has no metres
+  function progPct(prodKg, kilos, prodM, metres) {
+    var m = parseFloat(metres) || 0, k = parseFloat(kilos) || 0;
+    var v = m > 0 ? (parseFloat(prodM) || 0) / m : k > 0 ? (parseFloat(prodKg) || 0) / k : 0;
+    return Math.min(100, Math.round(v * 100));
+  }
   function metresText(produced, ordered) {
     var p = parseFloat(produced) || 0, o = parseFloat(ordered) || 0;
     return (p || o) ? num(p) + (o ? ' / ' + num(o) : '') + ' m' : '';
@@ -387,7 +393,7 @@
     }
     var j = e.order;
     var kilos = parseFloat(j.kilos) || 0, prod = parseFloat(j.producedQty) || 0;
-    var pct = kilos > 0 ? Math.min(100, Math.round(prod / kilos * 100)) : 0;
+    var pct = progPct(prod, kilos, j.producedMetres, j.linearMetres);
     var last = parseDate(j.lastRoll), pe = parseDate(j.plannedEnd);
     return '<div class="card">' + head + stateRow +
       '<button class="job" type="button" data-order="' + esc(j.findoc) + '" aria-label="Εντολή ' + esc(j.fincode) + '">' +
@@ -646,7 +652,7 @@
   function orderCard(o) {
     var st = statusInfo(o.status);
     var kilos = parseFloat(o.kilos) || 0, prod = parseFloat(o.producedQty) || 0;
-    var pct = kilos > 0 ? Math.min(100, Math.round(prod / kilos * 100)) : 0;
+    var pct = progPct(prod, kilos, o.producedMetres, o.linearMetres);
     var deliv = parseDate(o.deliveryDate);
     var late = deliv && st.cls !== 'done' && deliv < productionDay(new Date());
     var act = statusButton(o.id, o.fincode, o.status);
@@ -693,7 +699,7 @@
       var rolls = res[1];
       var total = rolls.reduce(function (s, r) { return s + (parseFloat(r.qty) || 0); }, 0);
       var totalM = rolls.reduce(function (s, r) { return s + (parseFloat(r.metres) || 0); }, 0);
-      var kilos = parseFloat(o.kilos) || 0, pct = kilos > 0 ? Math.min(100, Math.round(total / kilos * 100)) : 0;
+      var kilos = parseFloat(o.kilos) || 0, pct = progPct(total, kilos, totalM, o.linearMetres);
       var st = statusInfo(o.status);
       $('pm-sheet-title').innerHTML = '<span class="code" style="font-size:15px">' + esc(o.fincode || id) + '</span>';
       $('pm-sheet-sub').textContent = (o.itemCode || '') + ' · ' + (o.itemName || '');
@@ -767,6 +773,13 @@
         var orders = parseInt(c.orders, 10) || 0, done = parseInt(c.done, 10) || 0;
         var pct = orders ? Math.round(done / orders * 100) : 0, all = orders > 0 && done === orders;
         var fd = parseDate(c.firstDelivery);
+        // Final item (sales order line item, last phase): produced vs ordered, kg — separate from the bar (orders done)
+        var fOrd = parseFloat(c.finalOrderedKg) || 0, fProd = parseFloat(c.finalProducedKg) || 0;
+        var fPct = fOrd > 0 ? Math.round(fProd / fOrd * 100) : null;
+        var finalRow = fOrd > 0 || fProd > 0
+          ? '<div class="meta final"><div>Τελικό είδος<b>' + num(fProd) + ' / ' + num(fOrd) + ' kg</b></div>' +
+            '<div>Παραχθέν<b' + (fPct != null && fPct >= 100 ? ' class="ok"' : '') + '>' + (fPct != null ? fPct + '%' : '—') + '</b></div><div></div></div>'
+          : '';
         return '<button class="card" type="button" data-customer-order="' + esc(c.id) + '" data-title="' + esc(c.fincode) + '">' +
           '<div class="card-h"><div class="m-ico">' + svg('box') + '</div>' +
           '<div class="grow"><div class="c-title code">' + esc(c.fincode) + '</div><div class="c-sub">' + esc(c.customer || '—') + '</div></div>' +
@@ -774,7 +787,8 @@
           '<div class="chips"><span class="chip">' + svg('cal') + esc(DateFmt.d(parseDate(c.trndate))) + '</span>' +
             (c.customerPO ? '<span class="chip">PO ' + esc(c.customerPO) + '</span>' : '') +
             (fd ? '<span class="chip">' + svg('clock') + 'Παράδοση ' + esc(DateFmt.d(fd)) + '</span>' : '') + '</div>' +
-          '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
+          '<div class="prog" title="Ολοκληρωμένες εντολές παραγωγής"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
+          finalRow +
           '</button>';
       }).join('') || empty('Δεν βρέθηκαν παραγγελίες.');
     } catch (e) { errorBox(list, e); }
@@ -1235,8 +1249,10 @@
             var cq = (p.q || '').toLowerCase(), so = {};
             orders.forEach(function (o) {
               var c = so[o.salesOrderId] = so[o.salesOrderId] || { id: o.salesOrderId, fincode: o.salesOrder, trndate: DateFmt.toIso(addDays(now, -7)),
-                customerPO: o.customerPO, customer: o.customer, orders: 0, done: 0, firstDelivery: o.deliveryDate };
+                customerPO: o.customerPO, customer: o.customer, orders: 0, done: 0, firstDelivery: o.deliveryDate,
+                finalOrderedKg: 0, finalProducedKg: 0 };
               c.orders++; if (o.status === 1) c.done++;
+              if (String(o.phase).charAt(0) >= '3') { c.finalOrderedKg += o.kilos; c.finalProducedKg += o.producedQty; }   // demo: slitting / bags = final item
               if (o.deliveryDate < c.firstDelivery) c.firstDelivery = o.deliveryDate;
             });
             return Object.keys(so).map(function (k) { return so[k]; })

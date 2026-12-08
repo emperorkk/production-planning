@@ -185,11 +185,13 @@
           if (!rolls || !rolls.length) { box.textContent = 'Δεν υπάρχει παραγωγή ακόμα.'; return; }
           var total = rolls.reduce(function (a, r) { return a + (parseFloat(r.qty) || 0); }, 0);
           var totalM = rolls.reduce(function (a, r) { return a + (parseFloat(r.metres) || 0); }, 0);
-          var pct = o.kilos > 0 ? Math.round(total / o.kilos * 100) : null;
+          var pct = o.linearMetres > 0 ? Math.round(totalM / o.linearMetres * 100)
+                  : o.kilos > 0 ? Math.round(total / o.kilos * 100) : null;   // metres first, kg fallback
           box.className = 'mc-prod-body';
           box.innerHTML =
             '<div class="mc-prod-sum"><b>' + _num(total) + '</b> / ' + _num(o.kilos || 0) + ' κ.' +
-            (pct != null ? ' (' + pct + '%)' : '') + (totalM > 0 || o.linearMetres > 0 ? ' · <b>' + _num(totalM) + '</b>' + (o.linearMetres > 0 ? ' / ' + _num(o.linearMetres) : '') + ' μ.' : '') +
+            (totalM > 0 || o.linearMetres > 0 ? ' · <b>' + _num(totalM) + '</b>' + (o.linearMetres > 0 ? ' / ' + _num(o.linearMetres) : '') + ' μ.' : '') +
+            (pct != null ? ' (' + pct + '%)' : '') +
             ' · <b>' + rolls.length + '</b> ρολά</div>' +
             '<div class="mc-prod-bar"><div style="width:' + Math.min(100, pct || 0) + '%"></div></div>' +
             '<table class="mc-rolls"><thead><tr><th>Lot</th><th>Ημ/νία</th><th>Κιλά</th><th>Μέτρα</th></tr></thead><tbody>' +

@@ -357,3 +357,7 @@ button.card:active { transform: scale(.995); }
 /* Order metres (MTRLINES.QTY2) next to kilos */
 .meta .m2 { display: block; font-size: 11.5px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sch-qty { font-size: 12px; color: var(--text-2); margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+
+/* Customer order card: final item produced vs ordered (kg) */
+.meta.final { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.meta.final b.ok { color: var(--ok); }

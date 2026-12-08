@@ -50,6 +50,8 @@
 //   PmGetMachineList                              RSRC editable values (setup, wait, speed, active, remarks)
 //   PmSearchProductionOrders q, status(open|done|all), machine, limit(≤200)
 //   PmSearchCustomerOrders   q, limit(≤200)       customer orders (SOSOURCE 1351, TFPRMS 201) + production order counts
+//                                                 + finalOrderedKg (Σ QTY1 of the item lines, SODTYPE 51) / finalProducedKg
+//                                                 (Σ CCCFXPRDOPRD.QTY1 of linked production orders producing those same items)
 //   PmGetCustomerOrder       findoc               production orders of one sales order
 //   (RSRC writes go through native setData — worker /api/machine — not through this script)
 // Misc:
@@ -1111,6 +1113,7 @@ function PmSearchCustomerOrders(Prms)
    " S.FINDOC AS id, S.FINCODE AS fincode, S.TRNDATE AS trndate, S.VARCHAR01 AS customerPO" +
    ", C.CODE AS customerCode, C.NAME AS customer" +
    ", X.orders, X.done, X.firstDelivery" +
+   ", Q.finalOrderedKg, R.finalProducedKg" +
    " FROM FINDOC S" +
    " LEFT OUTER JOIN TRDR C ON C.TRDR = S.TRDR" +
    " CROSS APPLY (SELECT COUNT(*) AS orders" +
@@ -1118,6 +1121,14 @@ function PmSearchCustomerOrders(Prms)
    "   , MIN(L.DELIVDATE) AS firstDelivery" +
    "   FROM MTRLINES L INNER JOIN MTRDOC D ON D.FINDOC = L.FINDOC" +
    "   WHERE L.FINDOCS = S.FINDOC AND L.SOSOURCE = 5171 AND L.MTRTYPE = 1) X" +
+   // Final item = the item on the sales order line; produced = rolls of the production orders of this
+   // sales order that produce that same item (last phase). kg only (QTY1).
+   " OUTER APPLY (SELECT SUM(SL.QTY1) AS finalOrderedKg FROM MTRLINES SL" +
+   "   WHERE SL.FINDOC = S.FINDOC AND SL.SODTYPE = 51) Q" +
+   " OUTER APPLY (SELECT SUM(PP.QTY1) AS finalProducedKg FROM CCCFXPRDOPRD PP" +
+   "   INNER JOIN MTRLINES PL ON PL.FINDOC = PP.FINDOC AND PL.MTRTYPE = 1 AND PL.SOSOURCE = 5171" +
+   "   WHERE PL.FINDOCS = S.FINDOC" +
+   "   AND PL.MTRL IN (SELECT SL.MTRL FROM MTRLINES SL WHERE SL.FINDOC = S.FINDOC AND SL.SODTYPE = 51)) R" +
    " WHERE S.SOSOURCE = 1351 AND S.TFPRMS = 201 AND S.COMPANY = " + company() +
    where + " ORDER BY S.TRNDATE DESC, S.FINDOC DESC");
 }

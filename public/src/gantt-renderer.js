@@ -224,10 +224,10 @@
         if (order._prod) {
           var pr = order._prod;
           tipExtra += '\n\n🏭 Παραγωγή: ' + pr.producedQty.toLocaleString('el-GR') + ' / ' +
-                      (order.kilos || 0).toLocaleString('el-GR') + ' κ. (' + _prodPct(order) + '%)' +
+                      (order.kilos || 0).toLocaleString('el-GR') + ' κ.' +
                       ((pr.producedMetres || 0) > 0 || order.linearMetres > 0
                         ? ' · ' + (pr.producedMetres || 0).toLocaleString('el-GR') + (order.linearMetres > 0 ? ' / ' + order.linearMetres.toLocaleString('el-GR') : '') + ' μ.' : '') +
-                      ' · ' + pr.rolls + ' ρολά' +
+                      ' (' + _prodPct(order) + '%) · ' + pr.rolls + ' ρολά' +
                       (pr.firstLot ? '\nLot: ' + pr.firstLot + (pr.lastLot && pr.lastLot !== pr.firstLot ? ' – ' + pr.lastLot : '') : '');
         }
         if (order._skipSetup) tipExtra += '\n♻ Συνδυασμός με προηγούμενη — χωρίς setup';
@@ -546,10 +546,13 @@
   }
 
   // ── Production progress bar inside a block (CCCFXPRDOPRD) ───────────────
+  // Produced metres / order metres (QTY2); kg (QTY1) when the order has no metres
   function _prodPct(order) {
     var p = order._prod;
-    if (!p || !(order.kilos > 0)) return 0;
-    return Math.round(p.producedQty / order.kilos * 100);
+    if (!p) return 0;
+    if (order.linearMetres > 0) return Math.round((p.producedMetres || 0) / order.linearMetres * 100);
+    if (order.kilos > 0) return Math.round(p.producedQty / order.kilos * 100);
+    return 0;
   }
   function _prodBar(order) {
     if (!order._prod || !order._prod.rolls) return '';
