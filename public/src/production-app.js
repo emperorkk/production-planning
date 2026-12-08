@@ -107,7 +107,8 @@
     (moves || []).forEach(function (m) {
       var r = row(String(m.mtrl || m.code), m.code, m.name), q = parseFloat(m.qty) || 0;
       if (m.dir === 'out') r.returned += q; else r.used += q;
-      var lot = m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';
+      var lot = m.lotCode != null && String(m.lotCode).trim() !== '' ? String(m.lotCode).trim()
+              : m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';   // lot code, id as fallback
       if (lot && r.lots.indexOf(lot) < 0) r.lots.push(lot);
     });
     return out;
@@ -1299,10 +1300,10 @@
             var mo = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];
             if (!mo || !mo.producedQty) return [];
             var used = mo.producedQty * 1.02;
-            return [{ dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.6), mtrlot: 295958, itedoc: 521989 },
-                    { dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.35), mtrlot: 295964, itedoc: 521992 },
-                    { dir: 'in', mtrl: 7269, code: '30004848', name: 'OPP LTS TRANS 30μ-880χιλ-30 ICT-JINDAL', qty: Math.round(used * 0.05), mtrlot: '', itedoc: 521993 },
-                    { dir: 'out', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: 40, mtrlot: 295964, itedoc: 645039 }];
+            return [{ dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.6), mtrlot: 295958, lotCode: '26295958' },
+                    { dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.35), mtrlot: 295964, lotCode: '26295964' },
+                    { dir: 'in', mtrl: 7269, code: '30004848', name: 'OPP LTS TRANS 30μ-880χιλ-30 ICT-JINDAL', qty: Math.round(used * 0.05), mtrlot: '', lotCode: null },
+                    { dir: 'out', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: 40, mtrlot: 295964, lotCode: '26295964' }];
           }
           case 'GetProductionRolls': {
             var o = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];

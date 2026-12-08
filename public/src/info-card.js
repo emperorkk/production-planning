@@ -34,7 +34,8 @@
     (moves || []).forEach(function (m) {
       var r = row(String(m.mtrl || m.code), m.code, m.name), q = parseFloat(m.qty) || 0;
       if (m.dir === 'out') r.returned += q; else r.used += q;
-      var lot = m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';
+      var lot = m.lotCode != null && String(m.lotCode).trim() !== '' ? String(m.lotCode).trim()
+              : m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';   // lot code, id as fallback
       if (lot && r.lots.indexOf(lot) < 0) r.lots.push(lot);
     });
     return out;

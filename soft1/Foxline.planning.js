@@ -23,7 +23,7 @@
 //   GetOrderMaterialMoves findoc                  raw materials / previous-phase products actually used by one order
 //                                                 dir 'in'  = CCCFXPRDOIN  (issued to the order)
 //                                                 dir 'out' = CCCFXPRDOOUT (returned during the process)
-//                                                 → { dir, mtrl, code, name, qty (kg, QTY1), mtrlot, itedoc }
+//                                                 → { dir, mtrl, code, name, qty (kg, QTY1), mtrlot, lotCode (MTRLOT.CODE) }
 // Writes:
 //   SetOrderLocks         findoc, machineLock 0|1, dayLock 0|1, machine, start, end
 //                         BOOL01 = reserved machine (also writes CCCFXRSRC), BOOL02 = locked production day
@@ -399,7 +399,7 @@ function GetProductionRolls(Prms)
 
 // Raw materials used (CCCFXPRDOIN) and returned (CCCFXPRDOOUT) by one production order.
 // FINDOC = the PRDODOC, MTRL/CODE/NAME = raw material or previous-phase product, QTY1 = kg,
-// MTRLOT = lot of the material used, ITEDOC = the stock document of the movement.
+// MTRLOT = lot of the material used (code from MTRLOT.CODE). ITEDOC is not returned.
 function GetOrderMaterialMoves(Prms)
 {
  if (!checkClientId(Prms)) return responseError();
@@ -407,12 +407,13 @@ function GetOrderMaterialMoves(Prms)
  var findoc = parseInt(Prms.findoc, 10);
  function part(dir, table) {
    return "SELECT '" + dir + "' AS dir, X.MTRL AS mtrl, X.CODE AS code, X.NAME AS name, X.QTY1 AS qty" +
-          ", X.MTRLOT AS mtrlot, X.ITEDOC AS itedoc" +
+          ", X.MTRLOT AS mtrlot, T.CODE AS lotCode" +
           " FROM " + table + " X INNER JOIN FINDOC F ON F.FINDOC = X.FINDOC" +
+          " LEFT OUTER JOIN MTRLOT T ON T.MTRLOT = X.MTRLOT" +
           " WHERE X.FINDOC = " + findoc + " AND F.COMPANY = " + company();
  }
  return sqlRows(part('in', 'CCCFXPRDOIN') + " UNION ALL " + part('out', 'CCCFXPRDOOUT') +
-                " ORDER BY dir, code, itedoc");
+                " ORDER BY dir, code, lotCode");
 }
 
 // Materials of one production order (raw-material lines of the order)
