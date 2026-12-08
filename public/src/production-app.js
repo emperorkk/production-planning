@@ -80,21 +80,17 @@
     if (!isFinite(n)) return '—';
     return n.toLocaleString('el-GR', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
   }
-  // Metres: order = MTRLINES.QTY2 (linearMetres), produced = Σ CCCFXPRDOPRD.QTY2 (producedMetres)
-  function metresLine(produced, ordered) {
-    var p = parseFloat(produced) || 0, o = parseFloat(ordered) || 0;
-    if (!p && !o) return '';
-    return '<span class="m2">' + num(p) + (o ? ' / ' + num(o) : '') + ' m</span>';
+  // Metres: order = MTRLINES.QTY2 (linearMetres), produced = Σ CCCFXPRDOPRD.QTY2 (producedMetres).
+  // Production orders / documents always show kg AND m (even when 0). ordered === undefined → produced only.
+  function metresText(produced, ordered) {
+    return num(parseFloat(produced) || 0) + (ordered === undefined ? '' : ' / ' + num(parseFloat(ordered) || 0)) + ' m';
   }
+  function metresLine(produced, ordered) { return '<span class="m2">' + metresText(produced, ordered) + '</span>'; }
   // Progress % of a production order: produced metres / order metres (QTY2); kg (QTY1) when the order has no metres
   function progPct(prodKg, kilos, prodM, metres) {
     var m = parseFloat(metres) || 0, k = parseFloat(kilos) || 0;
     var v = m > 0 ? (parseFloat(prodM) || 0) / m : k > 0 ? (parseFloat(prodKg) || 0) / k : 0;
     return Math.min(100, Math.round(v * 100));
-  }
-  function metresText(produced, ordered) {
-    var p = parseFloat(produced) || 0, o = parseFloat(ordered) || 0;
-    return (p || o) ? num(p) + (o ? ' / ' + num(o) : '') + ' m' : '';
   }
   function dur(min) {
     min = Math.max(0, Math.round(min));
@@ -331,7 +327,7 @@
         kpi('Setup', n.setup, 'var(--warn)', '', 'setup') +
         kpi('Στάση', n.stop, 'var(--accent)', n.stop ? ' alert' : '', 'stop') +
         kpi('Χωρίς εργασία', n.none, 'var(--off)', '', 'none') +
-        kpi('Παραχθέντα σήμερα', num(kg) + '<small>kg</small>' + (mt ? ' · ' + num(mt) + '<small>m</small>' : ''), '', ' wide');
+        kpi('Παραχθέντα σήμερα', num(kg) + '<small>kg</small> · ' + num(mt) + '<small>m</small>', '', ' wide');
       paintRunningFilter();
       $('nav-count-running').textContent = (n.run + n.setup) || '';
       var ic = $('nav-count-idle'); ic.textContent = (n.stop + n.none) || ''; ic.classList.toggle('alert', n.stop > 0);
@@ -368,7 +364,7 @@
       var busy = g.rows.filter(function (e) { return e.cat === 'run'; }).length;
       var kg = g.rows.reduce(function (s, e) { return s + e.today.kg; }, 0);
       var mt = g.rows.reduce(function (s, e) { return s + e.today.m; }, 0);
-      return '<section class="group">' + groupHead(g, busy + ' σε παραγωγή · ' + num(kg) + ' kg' + (mt ? ' · ' + num(mt) + ' m' : '') + ' σήμερα' + (isSlitting(g.phase) ? '*' : '')) +
+      return '<section class="group">' + groupHead(g, busy + ' σε παραγωγή · ' + num(kg) + ' kg · ' + num(mt) + ' m σήμερα' + (isSlitting(g.phase) ? '*' : '')) +
         '<div class="grid">' + g.rows.map(machineCard).join('') + '</div>' +
         (isSlitting(g.phase) ? '<p class="hint" style="margin:8px 0 0">* Ρολοκοπή: τα ρολά ζυγίζονται μετά την παραγωγή — kg / ώρα ρολού = ώρα ζύγισης.</p>' : '') +
         '</section>';
@@ -389,7 +385,7 @@
     if (!e.order) {
       return '<div class="card">' + head + stateRow +
         (e.lastFincode ? '<div class="c-sub" style="margin-top:8px">Τελ. εντολή <span class="code">' + esc(e.lastFincode) + '</span></div>' : '') +
-        '<div class="meta"><div>Σήμερα<b>' + num(e.today.kg) + ' kg</b>' + metresLine(e.today.m, 0) + '</div><div>Ρολά<b>' + e.today.rolls + '</b></div><div></div></div></div>';
+        '<div class="meta"><div>Σήμερα<b>' + num(e.today.kg) + ' kg</b>' + metresLine(e.today.m) + '</div><div>Ρολά<b>' + e.today.rolls + '</b></div><div></div></div></div>';
     }
     var j = e.order;
     var kilos = parseFloat(j.kilos) || 0, prod = parseFloat(j.producedQty) || 0;
@@ -456,7 +452,7 @@
             '<div class="sch-pos">' + (i + 1) + '</div>' +
             '<button class="sch-main" type="button" data-order="' + esc(j.id) + '">' +
               '<div class="sch-time">' + esc(timeRange(j.start, j.end, day)) + '<span>' + esc(dur((j.end - j.start) / 60000)) + '</span></div>' +
-              '<div class="sch-qty">' + esc(num(parseFloat(j.kilos) || 0)) + ' kg' + (parseFloat(j.linearMetres) > 0 ? ' · ' + esc(num(j.linearMetres)) + ' m' : '') + '</div>' +
+              '<div class="sch-qty">' + esc(num(parseFloat(j.kilos) || 0)) + ' kg · ' + esc(num(parseFloat(j.linearMetres) || 0)) + ' m</div>' +
               '<div class="job-top"><span class="code">' + esc(j.fincode) + '</span><span class="job-item">' + esc(j.itemCode) + ' · ' + esc(j.itemName) + '</span></div>' +
               '<div class="job-cust">' + esc(j.customer || '—') + (j.delivery ? ' · <span' + (isLate ? ' class="late"' : '') + '>παράδοση ' + esc(DateFmt.d(j.delivery)) + '</span>' : '') + '</div>' +
               (j.machineLocked || j.dayLocked ? '<div class="chips" style="margin-top:6px">' +
@@ -666,9 +662,9 @@
         (o.customer ? '<span class="chip">' + svg('user') + esc(o.customer) + '</span>' : '') +
         (deliv ? '<span class="chip"' + (late ? ' style="color:var(--accent-text);background:var(--accent-soft)"' : '') + '>' + svg('cal') + esc(DateFmt.d(deliv)) + '</span>' : '') +
       '</div>' +
-      (prod > 0 || kilos > 0 ? '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
-        '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(o.producedMetres, o.linearMetres) + '</div><div>Ρολά<b>' + num(o.rolls || 0) + '</b></div>' +
-        '<div>Τελ. ρολό<b>' + esc(when(parseDate(o.lastRoll))) + '</b></div></div>' : '') +
+      '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
+      '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(o.producedMetres, o.linearMetres) + '</div><div>Ρολά<b>' + num(o.rolls || 0) + '</b></div>' +
+        '<div>Τελ. ρολό<b>' + esc(when(parseDate(o.lastRoll))) + '</b></div></div>' +
       '</button>' + (act ? '<div class="ocard-act">' + act + '</div>' : '') + '</div>';
   }
 
@@ -729,7 +725,7 @@
               '<td><span class="sdot ' + r.info.cat + '"></span>' + esc(r.info.name) + (r.remarks && String(r.remarks).trim() ? '<div class="c-sub">' + esc(r.remarks) + '</div>' : '') + '</td>' +
               '<td>' + esc(r.operator || '') + '</td><td class="num">' + (mins == null ? '' : esc(dur(mins)) + (next ? '' : '…')) + '</td></tr>';
           }).join('') + '</tbody></table>' : '') +
-        '<div class="sheet-sec">Παραγωγή <span>' + num(total) + ' / ' + num(kilos) + ' kg' + (metresText(totalM, o.linearMetres) ? ' · ' + metresText(totalM, o.linearMetres) : '') + ' · ' + rolls.length + ' ρολά</span></div>' +
+        '<div class="sheet-sec">Παραγωγή <span>' + num(total) + ' / ' + num(kilos) + ' kg · ' + metresText(totalM, o.linearMetres) + ' · ' + rolls.length + ' ρολά</span></div>' +
         '<div class="prog" style="margin-top:0"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
         (rolls.length ? '<table class="table" style="margin-top:10px"><thead><tr><th>Ημ/νία</th><th>Lot</th><th class="num">kg</th><th class="num">m</th></tr></thead><tbody>' +
           rolls.map(function (r) {

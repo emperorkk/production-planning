@@ -190,7 +190,7 @@
           box.className = 'mc-prod-body';
           box.innerHTML =
             '<div class="mc-prod-sum"><b>' + _num(total) + '</b> / ' + _num(o.kilos || 0) + ' κ.' +
-            (totalM > 0 || o.linearMetres > 0 ? ' · <b>' + _num(totalM) + '</b>' + (o.linearMetres > 0 ? ' / ' + _num(o.linearMetres) : '') + ' μ.' : '') +
+            ' · <b>' + _num(totalM) + '</b> / ' + _num(o.linearMetres || 0) + ' μ.' +
             (pct != null ? ' (' + pct + '%)' : '') +
             ' · <b>' + rolls.length + '</b> ρολά</div>' +
             '<div class="mc-prod-bar"><div style="width:' + Math.min(100, pct || 0) + '%"></div></div>' +
