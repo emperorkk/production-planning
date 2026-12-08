@@ -340,3 +340,16 @@ button.card:active { transform: scale(.995); }
 .info dt:first-child { margin-top: 0; }
 .info dd { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
 .info dd b { color: var(--text); font-weight: 600; }
+
+/* Άνοιγμα / κλείσιμο εντολής (MTRDOC.MTRSTS, full access only) */
+.ocard { padding: 0; }
+.ocard:hover { border-color: var(--border-strong); }
+.ocard-main { display: block; width: 100%; padding: 14px; text-align: left; background: none; border: 0; border-radius: var(--r-lg);
+  color: inherit; font: inherit; cursor: pointer; transition: transform .15s; }
+.ocard-main:active { transform: scale(.995); }
+.ocard-act { display: flex; justify-content: flex-end; padding: 0 14px 12px; margin-top: -4px; }
+.st-btn { height: 34px; padding: 0 12px; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.st-btn svg, .sch-btns .icon-btn[data-setst] svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.st-btn.st-check:not(:disabled):hover, .sch-btns .icon-btn.st-check:not(:disabled):hover { border-color: var(--ok); color: var(--ok); }
+.st-btn:disabled { opacity: .5; cursor: progress; }
+.st-dd { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }

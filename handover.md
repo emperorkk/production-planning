@@ -1,7 +1,7 @@
 # HANDOVER — Production Planning (Vlachos Bros)
 
 > Read this first. It contains everything a new chat session needs to pick up where the previous one left off.
-> **Current version: v0.9.1** (live on `main`, last updated 2026-11-17). Short rules for agents are in `CLAUDE.md`.
+> **Current version: v0.10.0** (branch `claude/youthful-brahmagupta-hfolsi`, pending merge to `main`; last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
 
 ---
 
@@ -28,6 +28,7 @@ planner    ──/api/data {dataset}──▶ whitelist → /JS/Foxline.planning
 production ──/api/data {Pm…}────▶ PRODUCTION_DATASETS → /JS/Foxline.planning/Pm… ─▶ custom AJS
  .html     ──/api/machine ───────▶ native setData OBJECT=RSRC (SETUPTIME, MPRDQTY only)
            ──/api/move ──────────▶ …/SaveSchedule (dates only, same machine, optimistic lock required)
+           ──/api/order-status ──▶ …/SetProdOrdStatus (MTRSTS 0|1 via PRDODOC, full access only)
 ```
 
 **Access levels** (`worker/access.js`, chosen on the login page, stored in the session):
@@ -94,6 +95,7 @@ worker/
     ├── data.js                   ← /api/data (DATASETS whitelist + params), /api/save (validOrder)
     ├── record.js                 ← /api/record (RECORDS whitelist: RSRC + LOCATEINFO)
     ├── calendar.js               ← /api/calendar (ACTIONS: get | weeks | create | save | fill)
+    ├── order-status.js           ← /api/order-status (open / close order via SetProdOrdStatus, full access)
     └── production.js             ← /api/machine (setData RSRC: SETUPTIME, MPRDQTY), /api/move (dates via SaveSchedule, ≤10 orders)
 soft1/Foxline.planning.js         ← Soft1 AJS web service — ALL SQL — paste into Soft1
 legacy/embedded/                  ← DEPRECATED x=external planner — FROZEN
@@ -194,7 +196,7 @@ Only `SOSOURCE=5171`, own company, `MTRSTS<>1`. **Order locks** (v0.9): `FINDOC.
 | `GetProduction` | `findocs` ('1,2,3', ≤1000) | per order `{id, rolls, producedQty, firstDate, lastDate, firstLot, lastLot}` |
 | `GetOrderMaterials` | `findoc` | materials of the order (`MTRLINES` MTRTYPE 0, SOSOURCE 5171, SODTYPE 51) `{lineNum, mtrl, code, name, qty, unit}` — planner order card + production app order sheet |
 | `SetOrderLocks` | `findoc`, `machineLock` 0/1, `dayLock` 0/1, `machine`, `start`, `end` | sets `FINDOC.BOOL01` (reserved machine; also writes CCCFXRSRC) / `BOOL02` (locked production day; also writes DATE01/02) — worker `/api/order-locks` (full access) |
-| `SetProdOrdStatus` | `findoc` ('1,2,3' / '1;2;3', ≤500), `status` 0/1 (aliases `FINDOC`, `MTRSTS`) | opens/closes production orders: `MTRDOC.MTRSTS` via the `PRDODOC` object (0 = Released, 1 = Complete; -1 = Created is set only on first posting and never written here) → `{ updated, unchanged, errors[] }` — UI button not wired yet |
+| `SetProdOrdStatus` | `findoc` ('1,2,3' / '1;2;3', ≤500), `status` 0/1 (aliases `FINDOC`, `MTRSTS`) | opens/closes production orders: `MTRDOC.MTRSTS` via the `PRDODOC` object (0 = Released, 1 = Complete; -1 = Created is set only on first posting and never written here) → `{ updated, unchanged, errors[] }` — worker `/api/order-status` (full access) |
 | `GetProductionRolls` | `findoc` | every roll `{fincode, trndate, qty, lot, mtrlot, whouse}` |
 | `SaveSchedule` | `orders:[{findoc, machine, start, end, origMachine, origStart, origEnd}]` (YYYY-MM-DD HH:MM) | `{ success, saved, skipped, conflicts, errors[] }` |
 | `GetCalendarWeek` | `monday` | `{ success, exists, header{id,code,wk}, data:[machine rows + S11..S73 + lineId] }` (all active machines, left-joined) |
@@ -244,6 +246,7 @@ Implementation notes:
 | 0.8.1 | Planner Excel: «Αρ. εντολής» (FINCODE) next to the order id (sheets Πρόγραμμα + Παραγγελίες); AJS orders select returns `fincode` |
 | 0.9.0 | Planner: **reserve machine (`FINDOC.BOOL01`) / lock production day (`BOOL02`)** via right-click (AJS `SetOrderLocks`, `/api/order-locks`; enforced in drag/drop, auto-place, unschedule and server-side in `SaveSchedule`); printing (1xxx) keeps its machine as the suggested one; auto-place continues into following weeks and creates missing calendars (after asking); order materials (`GetOrderMaterials`). Production app: state counters as filters, (i) «Πώς υπολογίζεται» per page, lock chips in Πρόγραμμα ημέρας |
 | 0.9.1 | Planner: order cards coloured per production phase (+ matching dot in the Gantt phase headers); STAGELINES confirmed |
+| 0.10.0 | Production app: **open / close production orders** (AJS `SetProdOrdStatus`, `/api/order-status`, full access only) — button on each card in Εντολές παραγωγής (also in a customer order's list), in the order sheet and as an icon in Πρόγραμμα ημέρας. Created (−1) → Άνοιγμα (Released 0) only; Released ⇄ Complete (Κλείσιμο / Επανάνοιγμα); never back to Created. Asks for confirmation |
 
 ### Status
 - ✅ Worker live at vbpp.onecode.win; login works against Vlachos Soft1; data loads (user reported speed + encoding issues → fixed).
@@ -290,6 +293,7 @@ Implementation notes:
 - Idle: day picker (dd/mm/yyyy). Production day 06:00→06:00; shift windows from `GetShifts` (1=06–14, 2=14–22, 3=22–06). Timeline per machine coloured by stage state (green production, amber setup, red stop, grey shift without work), chips with time per reason, utilisation %. Notifications: later.
 - Orders: search (fincode, item, customer, sales order, PO) + status chips + machine filter → order sheet (`GetOrderDetails` + rolls). Customers: search sales orders → their production orders.
 - **Πρόγραμμα ημέρας**: per machine the day's jobs in order (06:00→06:00) with ↑ / ↓. One step = swap with the neighbour: the pair keeps its outer window [first.start, second.end], each job keeps its (clock) duration, the gap between them is kept. Written immediately via `/api/move` → `SaveSchedule` with the loaded dates as optimistic lock; if one of the two fails, the written one is reverted. Locked: completed (MTRSTS 1) and started (has stage events) jobs. Note: durations are clock time, not shift-aware working time (the planner's `WorkTime`).
+- **Άνοιγμα / κλείσιμο εντολής** (full access only; hidden for 'production'): button per order in Εντολές παραγωγής, in the order sheet and (icon) in Πρόγραμμα ημέρας → confirm → `/api/order-status` → `SetProdOrdStatus`. Created (−1) → Άνοιγμα (0); Ανοιχτή (0) → Κλείσιμο (1); Ολοκληρωμένη (1) → Επανάνοιγμα (0). Never back to −1.
 - Machines: list + edit sheet — **only setup time (`SETUPTIME`) and speed (`MPRDQTY`) are editable** (user decision); wait time / active / remarks read-only → `/api/machine` → native setData RSRC.
 - **Design system** (v0.8): light / dark / system theme (`src/theme.js`, `html[data-theme]`, stored in `localStorage pp-theme`; header ☾/☀ toggle + menu segment). Neutral zinc base, Vlachos red only as accent (light `#dc1f2b`, dark `#f0444e`); status green/amber/red/grey with soft tints. Inter (Greek) + JetBrains Mono for codes/times (Google Fonts). Sidebar ≥1024px, drawer on phones, bottom sheets, totals row (in production / setup / idle / kg today), machines grouped by phase (Vlachos: 2 printing, 3 laminating, 4 slitters, 1 bagger). Tokens at the top of `src/production.css`; login page uses the same CSS. Planner keeps its own look (decision: not restyled).
 - Icons: `icons/pm-*` from the Vlachos Bros site icon (512px mark) → PWA icons (`pm-icon-192/512`, `pm-maskable-512`), `pm-apple-180`, `pm-32`, header mark `pm-mark-64`. Planner keeps the old icon/manifest.

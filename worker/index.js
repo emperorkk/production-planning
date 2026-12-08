@@ -17,6 +17,7 @@
  *   POST /api/machine       → native Soft1 setData RSRC (Διαχείριση παραγωγής)
  *   POST /api/move          → move production orders in time (dates only) via SaveSchedule
  *   POST /api/order-locks   → reserve machine (BOOL01) / lock day (BOOL02) via SetOrderLocks  (full access)
+ *   POST /api/order-status  → open / close a production order (MTRDOC.MTRSTS 0|1) via SetProdOrdStatus  (full access)
  *
  * Access levels (worker/access.js): 'full' (appId 1199) = planner + production app,
  * 'production' (appId 1200) = production app only. Planner pages are desktop-only.
@@ -28,6 +29,7 @@ import { handleRecord }                        from './routes/record.js';
 import { handleCalendar }                      from './routes/calendar.js';
 import { handleMachineSave, handleMove }       from './routes/production.js';
 import { handleOrderLocks }                    from './routes/locks.js';
+import { handleOrderStatus }                   from './routes/order-status.js';
 import { getSession }                          from './session.js';
 import { sessionAccess, homeFor, isMobileRequest, PLANNER_PAGES, PRODUCTION_HOME } from './access.js';
 import { VERSION }                             from './version.js';
@@ -40,8 +42,8 @@ const PUBLIC_PATHS = new Set([
   '/sw.js'
 ]);
 
-// Planner-only API (403 for access 'production')
-const PLANNER_API = new Set(['/api/save', '/api/calendar', '/api/order-locks']);
+// Full-access-only API (403 for access 'production')
+const PLANNER_API = new Set(['/api/save', '/api/calendar', '/api/order-locks', '/api/order-status']);
 
 export default {
   async fetch(request, env, ctx) {
@@ -71,6 +73,7 @@ export default {
       if (path === '/api/machine') return handleMachineSave(request, env);
       if (path === '/api/move')    return handleMove(request, env);
       if (path === '/api/order-locks') return handleOrderLocks(request, env);
+      if (path === '/api/order-status') return handleOrderStatus(request, env);
       if (path === '/api/record') return handleRecord(request, env);
       if (path === '/api/calendar') return handleCalendar(request, env);
       if (path === '/api/save')   return handleSave(request, env);

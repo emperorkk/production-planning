@@ -264,6 +264,20 @@
       return data;
     },
 
+    // Open / close one production order via /api/order-status → SetProdOrdStatus (full access only).
+    // status: 0 = Released (open), 1 = Complete (closed)
+    setOrderStatus: async function (findoc, status) {
+      if (MODE === 'mock') { console.log('[MOCK STATUS]', findoc, status); return { ok: true, updated: 1 }; }
+      const res = await fetch('/api/order-status', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'same-origin',
+        body: JSON.stringify({ findoc: findoc, status: status })
+      });
+      if (res.status === 401) { window.location.replace('/login.html'); throw new Error('Session expired'); }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) throw new Error(data.error || ('HTTP ' + res.status));
+      return data;
+    },
+
     // 'full' (planner + production app) | 'production' (production app only)
     get access() { return MODE === 'web' ? _webSession.access : 'full'; },
 

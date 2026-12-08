@@ -34,7 +34,10 @@
     cal:    '<rect x="3" y="4" width="18" height="17" rx="2"/><path d="M3 9h18M8 2v4M16 2v4"/>',
     clock:  '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
     tool:   '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/>',
-    empty:  '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8 11h6"/>'
+    empty:  '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5M8 11h6"/>',
+    play:   '<path d="M7 4l13 8-13 8z"/>',
+    check:  '<path d="M4 12.5l5 5L20 6.5"/>',
+    undo:   '<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'
   };
   function svg(name) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + (IC[name] || IC.gear) + '</svg>'; }
   function phaseIcon(p) {
@@ -54,6 +57,7 @@
     schedule: {},
     ordersStatus: 'open',
     runningTimer: null,
+    sheet: null,             // what the bottom sheet shows: { type: 'order'|'customer', id, title }
     loaded: {}
   };
 
@@ -92,6 +96,24 @@
     if (s === 1)  return { text: 'Ολοκληρωμένη', cls: 'done' };
     if (s === -1) return { text: 'Δημιουργημένη', cls: 'off' };
     return { text: 'Ανοιχτή', cls: 'run' };
+  }
+  // Open / close (MTRDOC.MTRSTS) — full access only. Created (−1) can only be released;
+  // Released (0) ⇄ Complete (1). Nothing ever goes back to Created.
+  function canSetStatus() { return Soft1Bridge.access === 'full'; }
+  function statusAction(s) {
+    s = parseInt(s, 10);
+    if (s === -1) return { to: 0, label: 'Άνοιγμα',     icon: 'play',  ask: 'Άνοιγμα (Released) της εντολής' };
+    if (s === 1)  return { to: 0, label: 'Επανάνοιγμα', icon: 'undo',  ask: 'Επανάνοιγμα της ολοκληρωμένης εντολής' };
+    return               { to: 1, label: 'Κλείσιμο',    icon: 'check', ask: 'Κλείσιμο (ολοκλήρωση) της εντολής' };
+  }
+  // compact = icon only (Πρόγραμμα ημέρας), otherwise icon + text
+  function statusButton(id, fincode, status, compact) {
+    if (!canSetStatus()) return '';
+    var a = statusAction(status);
+    return '<button class="' + (compact ? 'icon-btn' : 'btn st-btn') + ' st-' + a.icon + '" type="button" data-setst="' + a.to + '"' +
+      ' data-id="' + esc(id) + '" data-fincode="' + esc(fincode || id) + '" data-ask="' + esc(a.ask) + '"' +
+      ' title="' + esc(a.label) + '" aria-label="' + esc(a.label + ' (' + (fincode || id) + ')') + '">' +
+      svg(a.icon) + (compact ? '' : '<span>' + esc(a.label) + '</span>') + '</button>';
   }
   function phaseLabel(p) {
     if (p == null || p === '') return '';
@@ -426,6 +448,7 @@
             '<div class="sch-btns">' +
               '<button class="icon-btn" type="button" data-mv="-1" data-m="' + esc(m.id) + '" data-i="' + i + '"' + (canUp ? '' : ' disabled') + ' aria-label="Νωρίτερα (' + esc(j.fincode) + ')" title="Νωρίτερα"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>' +
               '<button class="icon-btn" type="button" data-mv="1" data-m="' + esc(m.id) + '" data-i="' + i + '"' + (canDown ? '' : ' disabled') + ' aria-label="Αργότερα (' + esc(j.fincode) + ')" title="Αργότερα"><svg viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></svg></button>' +
+              statusButton(j.id, j.fincode, j.status, true) +
             '</div></div>';
         }).join('') + '</div>' : '<p class="hint" style="margin:0 0 4px">Καμία εργασία σε αυτή την ημέρα.</p>') + '</section>';
     }).join('');
@@ -613,7 +636,8 @@
     var pct = kilos > 0 ? Math.min(100, Math.round(prod / kilos * 100)) : 0;
     var deliv = parseDate(o.deliveryDate);
     var late = deliv && st.cls !== 'done' && deliv < productionDay(new Date());
-    return '<button class="card" type="button" data-order="' + esc(o.id) + '">' +
+    var act = statusButton(o.id, o.fincode, o.status);
+    return '<div class="card ocard' + (act ? ' has-act' : '') + '"><button class="ocard-main" type="button" data-order="' + esc(o.id) + '">' +
       '<div class="card-h"><div class="m-ico">' + svg(phaseIcon(o.phase)) + '</div>' +
       '<div class="grow"><div class="c-title code">' + esc(o.fincode) + '</div><div class="c-sub">' + esc(o.itemCode) + ' · ' + esc(o.itemName) + '</div></div>' +
       '<span class="pill ' + st.cls + '">' + st.text + '</span></div>' +
@@ -626,7 +650,7 @@
       (prod > 0 || kilos > 0 ? '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
         '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b></div><div>Ρολά<b>' + num(o.rolls || 0) + '</b></div>' +
         '<div>Τελ. ρολό<b>' + esc(when(parseDate(o.lastRoll))) + '</b></div></div>' : '') +
-      '</button>';
+      '</button>' + (act ? '<div class="ocard-act">' + act + '</div>' : '') + '</div>';
   }
 
   async function searchOrders() {
@@ -644,6 +668,7 @@
 
   async function openOrder(id) {
     openSheet('Εντολή παραγωγής', '', '<div class="empty">Φόρτωση…</div>');
+    state.sheet = { type: 'order', id: String(id) };
     try {
       var res = await Promise.all([ds('GetOrderDetails', { findoc: id }), ds('GetProductionRolls', { findoc: id }),
                                    ds('PmGetOrderStages', { findoc: id }), ds('GetOrderMaterials', { findoc: id })]);
@@ -660,7 +685,7 @@
       $('pm-sheet-sub').textContent = (o.itemCode || '') + ' · ' + (o.itemName || '');
       $('pm-sheet-body').innerHTML =
         '<dl class="kv">' +
-          '<dt>Κατάσταση</dt><dd><span class="pill ' + st.cls + '" style="margin:0">' + st.text + '</span></dd>' +
+          '<dt>Κατάσταση</dt><dd class="st-dd"><span class="pill ' + st.cls + '" style="margin:0">' + st.text + '</span>' + statusButton(id, o.fincode, o.status) + '</dd>' +
           (o.customerItemCode ? '<dt>Κωδ. πελάτη</dt><dd>' + esc(o.customerItemCode) + '</dd>' : '') +
           '<dt>Φάση</dt><dd>' + esc(phaseLabel(o.phase) || '—') + '</dd>' +
           '<dt>Μηχανή</dt><dd>' + esc(o.machineName || '—') + '</dd>' +
@@ -693,6 +718,31 @@
     } catch (e) { errorBox($('pm-sheet-body'), e); }
   }
 
+  // Open / close one order, then reload whatever shows it (current view + open sheet)
+  var _settingStatus = false;
+  async function setOrderStatus(btn) {
+    if (_settingStatus || !canSetStatus()) return;
+    var id = btn.getAttribute('data-id'), fincode = btn.getAttribute('data-fincode');
+    var to = parseInt(btn.getAttribute('data-setst'), 10);
+    if (!global.confirm(btn.getAttribute('data-ask') + ' ' + fincode + ';')) return;
+    _settingStatus = true;
+    document.querySelectorAll('[data-setst]').forEach(function (x) { x.disabled = true; });
+    loading(true);
+    try {
+      await Soft1Bridge.setOrderStatus(id, to);
+      if (Soft1Bridge.isMock) MOCK.setStatus(id, to);
+      toast('Η ' + fincode + (to === 1 ? ' ολοκληρώθηκε' : ' άνοιξε'), 'success');
+    } catch (e) {
+      toast('Δεν άλλαξε η κατάσταση: ' + (e.message || e), 'error');
+    } finally {
+      _settingStatus = false; loading(false);
+      var sh = state.sheet;
+      if (sh && sh.type === 'order') openOrder(sh.id);
+      else if (sh && sh.type === 'customer') openCustomerOrder(sh.id, sh.title);
+      refresh();
+    }
+  }
+
   // ── Παραγγελίες πελατών ────────────────────────────────────────────────────
   async function searchCustomers() {
     var list = $('customers-list');
@@ -719,6 +769,7 @@
 
   async function openCustomerOrder(id, title) {
     openSheet('Παραγγελία ' + (title || id), '', '<div class="empty">Φόρτωση…</div>');
+    state.sheet = { type: 'customer', id: String(id), title: title };
     try {
       var rows = await ds('PmGetCustomerOrder', { findoc: id });
       var first = rows[0] || {};
@@ -862,6 +913,7 @@
     $('pm-sheet-close').focus();
   }
   function closeSheet() {
+    state.sheet = null;
     $('pm-sheet-backdrop').hidden = true;
     $('pm-sheet-body').innerHTML = '';
     document.body.style.overflow = '';
@@ -940,6 +992,8 @@
 
     // Delegated clicks
     document.addEventListener('click', function (e) {
+      var st = e.target.closest && e.target.closest('[data-setst]');
+      if (st) { e.stopPropagation(); if (!st.disabled) setOrderStatus(st); return; }
       var c = e.target.closest && e.target.closest('[data-order],[data-customer-order],[data-machine]');
       if (!c) return;
       if (c.hasAttribute('data-order')) openOrder(c.getAttribute('data-order'));
@@ -1038,7 +1092,8 @@
       order(9005, 'ΕΠΑ0012349', 301, 3001, '79728', 'Ρολό κομμένο Γ', 500, 180, 9, 5, 2, 0, 'ΒΗΤΑ ΓΑΛΑΚΤΟΚΟΜΙΚΑ', 'ΠΑΡ0004501', 7002, '', 1),
       order(9006, 'ΕΠΑ0012350', 302, 3001, '79731', 'Ρολό κομμένο Ζ', 650, 600, 30, 2, 2, 0, 'ΓΑΜΜΑ ΚΑΦΕΣ', 'ΠΑΡ0004575', 7004, '', 2),
       order(9007, 'ΕΠΑ0012351', 401, 4001, '81002', 'Σακούλα Doypack', 300, 120, 6, 18, 2, 0, 'ΔΕΛΤΑ ΣΝΑΚ', 'ΠΑΡ0004570', 7003, 'PO-221', 3),
-      order(9008, 'ΕΠΑ0012290', 303, 3001, '79700', 'Ρολό κομμένο Η', 400, 400, 20, 200, 0, 1, 'ΒΗΤΑ ΓΑΛΑΚΤΟΚΟΜΙΚΑ', 'ΠΑΡ0004501', 7002, '', -1)
+      order(9008, 'ΕΠΑ0012290', 303, 3001, '79700', 'Ρολό κομμένο Η', 400, 400, 20, 200, 0, 1, 'ΒΗΤΑ ΓΑΛΑΚΤΟΚΟΜΙΚΑ', 'ΠΑΡ0004501', 7002, '', -1),
+      order(9009, 'ΕΠΑ0012352', null, 2001, '80430', 'Λαμινέ διπλό Θ', 700, 0, 0, null, 0, -1, 'ΔΕΛΤΑ ΣΝΑΚ', 'ΠΑΡ0004570', 7003, 'PO-221', 8)
     ];
     // Stage lines (as at Vlachos: 1 Setup, 2 Παραγωγή, 3 Κλείσιμο Βάρδιας, 4 Χαμ.Χρόνος, 5 Διάλλειμα, 6 Αναμονή Οδηγιών, 7 Ολοκλήρωση)
     var LINES = [[1, 'Setup', 1], [2, 'Παραγωγή', 2], [3, 'Κλείσιμο Βάρδιας', 3], [4, 'Χαμ.Χρόνος', 3], [5, 'Διάλλειμα', 3],
@@ -1110,6 +1165,9 @@
     }
     function parseMin(v) { var m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}):(\d{2})/.exec(v); return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]); }
     return {
+      setStatus: function (id, st) {
+        orders.concat(sched).forEach(function (x) { if (String(x.id) === String(id)) x.status = st; });
+      },
       move: function (list) {
         list.forEach(function (p) {
           var j = sched.filter(function (x) { return String(x.id) === String(p.findoc); })[0];
