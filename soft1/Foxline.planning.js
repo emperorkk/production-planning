@@ -16,8 +16,8 @@
 //   GetMtrlTree                                   CCCFXPRNOMINAL recipe chain
 //   GetOrderDetails       findoc                  one production order + sales order / customer
 //   GetProduction         findocs ('1,2,3', ≤1000) produced so far per order (CCCFXPRDOPRD: 1 row = 1 roll)
-//                                                 → { id, rolls, producedQty, firstDate, lastDate, firstLot, lastLot }
-//   GetProductionRolls    findoc                  every roll of one order → { fincode, trndate, qty, lot, mtrlot, whouse }
+//                                                 → { id, rolls, producedQty (Σ QTY1 kg), producedMetres (Σ QTY2 m), firstDate, lastDate, firstLot, lastLot }
+//   GetProductionRolls    findoc                  every roll of one order → { fincode, trndate, qty (kg), metres, lot, mtrlot, whouse }
 //   GetOrderMaterials     findoc                  materials of one order (MTRLINES MTRTYPE 0, SODTYPE 51)
 //                                                 → { lineNum, mtrl, code, name, qty, unit }
 // Writes:
@@ -371,7 +371,7 @@ function GetProduction(Prms)
  var ids = _idList(Prms.findocs);
  if (!ids) return responseError("findocs must be a comma-separated list of up to 1000 integers");
  return sqlRows(
-   "SELECT P.FINDOC AS id, COUNT(*) AS rolls, SUM(P.QTY1) AS producedQty" +
+   "SELECT P.FINDOC AS id, COUNT(*) AS rolls, SUM(P.QTY1) AS producedQty, SUM(P.QTY2) AS producedMetres" +
    ", MIN(P.TRNDATE) AS firstDate, MAX(P.TRNDATE) AS lastDate" +
    ", MIN(P.LOTCODE) AS firstLot, MAX(P.LOTCODE) AS lastLot" +
    " FROM CCCFXPRDOPRD P INNER JOIN FINDOC F ON F.FINDOC = P.FINDOC" +
@@ -384,7 +384,7 @@ function GetProductionRolls(Prms)
  if (!checkClientId(Prms)) return responseError();
  if (!isInt(Prms.findoc)) return responseError("findoc must be an integer");
  return sqlRows(
-   "SELECT P.FINCODE AS fincode, P.TRNDATE AS trndate, P.QTY1 AS qty, P.LOTCODE AS lot" +
+   "SELECT P.FINCODE AS fincode, P.TRNDATE AS trndate, P.QTY1 AS qty, P.QTY2 AS metres, P.LOTCODE AS lot" +
    ", P.MTRLOT AS mtrlot, P.WHOUSE AS whouse" +
    " FROM CCCFXPRDOPRD P INNER JOIN FINDOC F ON F.FINDOC = P.FINDOC" +
    " WHERE F.COMPANY = " + company() + " AND P.FINDOC = " + parseInt(Prms.findoc, 10) +
@@ -887,10 +887,10 @@ function _limit(v, def, max)
  return n;
 }
 
-// Produced so far for F.FINDOC (OUTER APPLY → P.rolls, P.producedQty, P.lastRoll)
+// Produced so far for F.FINDOC (OUTER APPLY → P.rolls, P.producedQty kg, P.producedMetres m, P.lastRoll)
 function _prodApply()
 {
- return " OUTER APPLY (SELECT COUNT(*) AS rolls, SUM(PP.QTY1) AS producedQty" +
+ return " OUTER APPLY (SELECT COUNT(*) AS rolls, SUM(PP.QTY1) AS producedQty, SUM(PP.QTY2) AS producedMetres" +
         ", MAX(ISNULL(T.INSDATE, PP.TRNDATE)) AS lastRoll" +
         " FROM CCCFXPRDOPRD PP LEFT OUTER JOIN MTRLOT T ON T.MTRLOT = PP.MTRLOT" +
         " WHERE PP.FINDOC = F.FINDOC) P";
@@ -909,7 +909,7 @@ function _pmOrderSelect()
         ", D.MTRSTS AS status, D.STAGE AS phase, L0.STAGELINENUM AS stageLine" +
         ", S.FINDOC AS salesOrderId, S.FINCODE AS salesOrder, S.VARCHAR01 AS customerPO" +
         ", (SELECT NAME FROM TRDR WHERE TRDR = S.TRDR) AS customer" +
-        ", P.rolls, P.producedQty, P.lastRoll" +
+        ", P.rolls, P.producedQty, P.producedMetres, P.lastRoll" +
         ", F.BOOL01 AS machineLock, F.BOOL02 AS dayLock" +
         " FROM FINDOC F" +
         " INNER JOIN MTRDOC D ON D.FINDOC = F.FINDOC" +
@@ -958,7 +958,7 @@ function PmGetMachineNow(Prms)
    ", F.FINCODE AS fincode, M.CODE AS itemCode, M.NAME AS itemName" +
    ", L0.QTY1 AS kilos, L0.QTY2 AS linearMetres, L0.DATE02 AS plannedEnd, D.MTRSTS AS status" +
    ", S.FINCODE AS salesOrder, (SELECT NAME FROM TRDR WHERE TRDR = S.TRDR) AS customer" +
-   ", P.rolls, P.producedQty, P.lastRoll" +
+   ", P.rolls, P.producedQty, P.producedMetres, P.lastRoll" +
    " FROM RSRC R" +
    " OUTER APPLY (SELECT TOP 1 G.FINDOC AS findoc, G.STAGE AS stage, G.STAGELINENUM AS line" +
    "   , G.INSDATE AS since, " + _operator('G') + " AS operator" +
@@ -1052,7 +1052,7 @@ function PmGetTodayProduction(Prms)
  if (!checkClientId(Prms)) return responseError();
  var dayStart = "DATEADD(HOUR, 6, CAST(CAST(DATEADD(HOUR, -6, GETDATE()) AS DATE) AS DATETIME))";
  return sqlRows(
-   "SELECT F.CCCFXRSRC AS machine, COUNT(*) AS rolls, SUM(PP.QTY1) AS kg" +
+   "SELECT F.CCCFXRSRC AS machine, COUNT(*) AS rolls, SUM(PP.QTY1) AS kg, SUM(PP.QTY2) AS metres" +
    " FROM CCCFXPRDOPRD PP INNER JOIN FINDOC F ON F.FINDOC = PP.FINDOC" +
    " LEFT OUTER JOIN MTRLOT T ON T.MTRLOT = PP.MTRLOT" +
    " WHERE F.COMPANY = " + company() +

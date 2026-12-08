@@ -80,10 +80,15 @@
     if (!isFinite(n)) return '—';
     return n.toLocaleString('el-GR', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
   }
-  // Order quantity: kilos = MTRLINES.QTY1, linearMetres = MTRLINES.QTY2 (planned; produced is kg only)
-  function metresLine(m) {
-    var v = parseFloat(m);
-    return v > 0 ? '<span class="m2">εντολή ' + num(v) + ' m</span>' : '';
+  // Metres: order = MTRLINES.QTY2 (linearMetres), produced = Σ CCCFXPRDOPRD.QTY2 (producedMetres)
+  function metresLine(produced, ordered) {
+    var p = parseFloat(produced) || 0, o = parseFloat(ordered) || 0;
+    if (!p && !o) return '';
+    return '<span class="m2">' + num(p) + (o ? ' / ' + num(o) : '') + ' m</span>';
+  }
+  function metresText(produced, ordered) {
+    var p = parseFloat(produced) || 0, o = parseFloat(ordered) || 0;
+    return (p || o) ? num(p) + (o ? ' / ' + num(o) : '') + ' m' : '';
   }
   function dur(min) {
     min = Math.max(0, Math.round(min));
@@ -292,20 +297,21 @@
     try {
       var res = await Promise.all([ds('PmGetMachineNow'), ds('PmGetTodayProduction')]);
       var today = {};
-      res[1].forEach(function (r) { today[String(r.machine)] = { kg: parseFloat(r.kg) || 0, rolls: parseInt(r.rolls, 10) || 0 }; });
+      res[1].forEach(function (r) { today[String(r.machine)] = { kg: parseFloat(r.kg) || 0, m: parseFloat(r.metres) || 0, rolls: parseInt(r.rolls, 10) || 0 }; });
       var entries = res[0].map(function (m) {
         var si = stageInfo(m.stage, m.line);
         var hasOrder = m.findoc && si.cat !== 'none';
         return { id: String(m.id), name: m.name || m.code, code: m.code, phase: m.phase,
                  cat: si.cat, stateName: si.name, since: parseDate(m.since), operator: m.operator,
                  lastFincode: m.fincode, order: hasOrder ? m : null,
-                 today: today[String(m.id)] || { kg: 0, rolls: 0 } };
+                 today: today[String(m.id)] || { kg: 0, m: 0, rolls: 0 } };
       });
       state.running = entries;
 
       var n = { run: 0, setup: 0, stop: 0, none: 0 };
       entries.forEach(function (e) { n[e.cat]++; });
       var kg = Object.keys(today).reduce(function (s, k) { return s + today[k].kg; }, 0);
+      var mt = Object.keys(today).reduce(function (s, k) { return s + today[k].m; }, 0);
       // The four state counters are filter toggles (data-cat); kg today is display only
       function kpi(label, val, color, extra, cat) {
         var inner = '<div class="kpi-l">' +
@@ -319,7 +325,7 @@
         kpi('Setup', n.setup, 'var(--warn)', '', 'setup') +
         kpi('Στάση', n.stop, 'var(--accent)', n.stop ? ' alert' : '', 'stop') +
         kpi('Χωρίς εργασία', n.none, 'var(--off)', '', 'none') +
-        kpi('Παραχθέντα σήμερα', num(kg) + '<small>kg</small>', '', ' wide');
+        kpi('Παραχθέντα σήμερα', num(kg) + '<small>kg</small>' + (mt ? ' · ' + num(mt) + '<small>m</small>' : ''), '', ' wide');
       paintRunningFilter();
       $('nav-count-running').textContent = (n.run + n.setup) || '';
       var ic = $('nav-count-idle'); ic.textContent = (n.stop + n.none) || ''; ic.classList.toggle('alert', n.stop > 0);
@@ -355,7 +361,8 @@
     $('running-list').innerHTML = byPhase(rows, function (e) { return e.phase; }).map(function (g) {
       var busy = g.rows.filter(function (e) { return e.cat === 'run'; }).length;
       var kg = g.rows.reduce(function (s, e) { return s + e.today.kg; }, 0);
-      return '<section class="group">' + groupHead(g, busy + ' σε παραγωγή · ' + num(kg) + ' kg σήμερα' + (isSlitting(g.phase) ? '*' : '')) +
+      var mt = g.rows.reduce(function (s, e) { return s + e.today.m; }, 0);
+      return '<section class="group">' + groupHead(g, busy + ' σε παραγωγή · ' + num(kg) + ' kg' + (mt ? ' · ' + num(mt) + ' m' : '') + ' σήμερα' + (isSlitting(g.phase) ? '*' : '')) +
         '<div class="grid">' + g.rows.map(machineCard).join('') + '</div>' +
         (isSlitting(g.phase) ? '<p class="hint" style="margin:8px 0 0">* Ρολοκοπή: τα ρολά ζυγίζονται μετά την παραγωγή — kg / ώρα ρολού = ώρα ζύγισης.</p>' : '') +
         '</section>';
@@ -376,7 +383,7 @@
     if (!e.order) {
       return '<div class="card">' + head + stateRow +
         (e.lastFincode ? '<div class="c-sub" style="margin-top:8px">Τελ. εντολή <span class="code">' + esc(e.lastFincode) + '</span></div>' : '') +
-        '<div class="meta"><div>Σήμερα<b>' + num(e.today.kg) + ' kg</b></div><div>Ρολά<b>' + e.today.rolls + '</b></div><div></div></div></div>';
+        '<div class="meta"><div>Σήμερα<b>' + num(e.today.kg) + ' kg</b>' + metresLine(e.today.m, 0) + '</div><div>Ρολά<b>' + e.today.rolls + '</b></div><div></div></div></div>';
     }
     var j = e.order;
     var kilos = parseFloat(j.kilos) || 0, prod = parseFloat(j.producedQty) || 0;
@@ -387,7 +394,7 @@
         '<div class="job-top"><span class="code">' + esc(j.fincode) + '</span><span class="job-item">' + esc(j.itemCode) + ' · ' + esc(j.itemName) + '</span></div>' +
         '<div class="job-cust">' + esc(j.customer || '—') + (j.salesOrder ? ' · ' + esc(j.salesOrder) : '') + '</div>' +
         '<div class="prog"><div class="bar' + (e.cat === 'setup' ? ' warn' : '') + '"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
-        '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(j.linearMetres) + '</div>' +
+        '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(j.producedMetres, j.linearMetres) + '</div>' +
         '<div>Ρολά<b>' + num(j.rolls || 0) + '</b></div>' +
         '<div>' + (last ? (isSlitting(e.phase) ? 'Τελ. ζύγιση' : 'Τελ. ρολό') + '<b>' + esc(DateFmt.t(last)) + ' · ' + esc(dur(minsSince(last))) + '</b>'
                         : 'Πλάνο λήξης<b>' + esc(pe ? when(pe) : '—') + '</b>') + '</div></div>' +
@@ -654,7 +661,7 @@
         (deliv ? '<span class="chip"' + (late ? ' style="color:var(--accent-text);background:var(--accent-soft)"' : '') + '>' + svg('cal') + esc(DateFmt.d(deliv)) + '</span>' : '') +
       '</div>' +
       (prod > 0 || kilos > 0 ? '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
-        '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(o.linearMetres) + '</div><div>Ρολά<b>' + num(o.rolls || 0) + '</b></div>' +
+        '<div class="meta"><div>Παραχθέντα<b>' + num(prod) + ' / ' + num(kilos) + ' kg</b>' + metresLine(o.producedMetres, o.linearMetres) + '</div><div>Ρολά<b>' + num(o.rolls || 0) + '</b></div>' +
         '<div>Τελ. ρολό<b>' + esc(when(parseDate(o.lastRoll))) + '</b></div></div>' : '') +
       '</button>' + (act ? '<div class="ocard-act">' + act + '</div>' : '') + '</div>';
   }
@@ -685,6 +692,7 @@
       if (!o) { $('pm-sheet-body').innerHTML = empty('Δεν βρέθηκε η εντολή.'); return; }
       var rolls = res[1];
       var total = rolls.reduce(function (s, r) { return s + (parseFloat(r.qty) || 0); }, 0);
+      var totalM = rolls.reduce(function (s, r) { return s + (parseFloat(r.metres) || 0); }, 0);
       var kilos = parseFloat(o.kilos) || 0, pct = kilos > 0 ? Math.min(100, Math.round(total / kilos * 100)) : 0;
       var st = statusInfo(o.status);
       $('pm-sheet-title').innerHTML = '<span class="code" style="font-size:15px">' + esc(o.fincode || id) + '</span>';
@@ -715,11 +723,11 @@
               '<td><span class="sdot ' + r.info.cat + '"></span>' + esc(r.info.name) + (r.remarks && String(r.remarks).trim() ? '<div class="c-sub">' + esc(r.remarks) + '</div>' : '') + '</td>' +
               '<td>' + esc(r.operator || '') + '</td><td class="num">' + (mins == null ? '' : esc(dur(mins)) + (next ? '' : '…')) + '</td></tr>';
           }).join('') + '</tbody></table>' : '') +
-        '<div class="sheet-sec">Παραγωγή <span>' + num(total) + ' / ' + num(kilos) + ' kg' + (parseFloat(o.linearMetres) > 0 ? ' (εντολή ' + num(o.linearMetres) + ' m)' : '') + ' · ' + rolls.length + ' ρολά</span></div>' +
+        '<div class="sheet-sec">Παραγωγή <span>' + num(total) + ' / ' + num(kilos) + ' kg' + (metresText(totalM, o.linearMetres) ? ' · ' + metresText(totalM, o.linearMetres) : '') + ' · ' + rolls.length + ' ρολά</span></div>' +
         '<div class="prog" style="margin-top:0"><div class="bar"><i style="width:' + pct + '%"></i></div><span class="pct">' + pct + '%</span></div>' +
-        (rolls.length ? '<table class="table" style="margin-top:10px"><thead><tr><th>Ημ/νία</th><th>Lot</th><th class="num">kg</th></tr></thead><tbody>' +
+        (rolls.length ? '<table class="table" style="margin-top:10px"><thead><tr><th>Ημ/νία</th><th>Lot</th><th class="num">kg</th><th class="num">m</th></tr></thead><tbody>' +
           rolls.map(function (r) {
-            return '<tr><td>' + esc(DateFmt.d(parseDate(r.trndate))) + '</td><td class="mono">' + esc(r.lot || r.mtrlot || '') + '</td><td class="num">' + num(r.qty, 1) + '</td></tr>';
+            return '<tr><td>' + esc(DateFmt.d(parseDate(r.trndate))) + '</td><td class="mono">' + esc(r.lot || r.mtrlot || '') + '</td><td class="num">' + num(r.qty, 1) + '</td><td class="num">' + (r.metres != null && r.metres !== '' ? num(r.metres) : '—') + '</td></tr>';
           }).join('') + '</tbody></table>' : '<p class="hint" style="margin-top:10px">Δεν υπάρχουν ρολά ακόμη.</p>');
     } catch (e) { errorBox($('pm-sheet-body'), e); }
   }
@@ -1085,7 +1093,7 @@
     function mname(id) { return machines.filter(function (m) { return m.id === id; })[0].name; }
     function order(id, fincode, machine, phase, item, name, kilos, prod, rolls, lastMin, stageLine, status, cust, so, soId, po, delivDays) {
       return { id: id, fincode: fincode, machine: machine, machineName: machine ? mname(machine) : null, itemCode: item, itemName: name,
-               kilos: kilos, linearMetres: kilos * 20, producedQty: prod, rolls: rolls, lastRoll: lastMin == null ? null : iso(minsAgo(lastMin)),
+               kilos: kilos, linearMetres: kilos * 20, producedQty: prod, producedMetres: prod * 20, rolls: rolls, lastRoll: lastMin == null ? null : iso(minsAgo(lastMin)),
                stageLine: stageLine, status: status, phase: phase, customer: cust, salesOrder: so, salesOrderId: soId, customerPO: po,
                deliveryDate: DateFmt.toIso(new Date(now.getTime() + delivDays * 86400000)), plannedEnd: iso(at(20, 0)),
                operator: ['Παπαδόπουλος', 'Γεωργίου', 'Νικολάου', 'Δημητρίου'][id % 4] };
@@ -1195,14 +1203,15 @@
             var o = ev && orders.filter(function (x) { return x.id === ev.findoc; })[0];
             return Object.assign({ id: m.id, code: m.code, name: m.name, phase: m.phase },
               ev ? { findoc: ev.findoc, stage: ev.stage, line: ev.line, since: iso(ev.t), operator: ev.operator, fincode: ev.fincode } : {},
-              o ? { fincode: o.fincode, itemCode: o.itemCode, itemName: o.itemName, kilos: o.kilos, linearMetres: o.linearMetres, plannedEnd: o.plannedEnd, status: o.status,
+              o ? { fincode: o.fincode, itemCode: o.itemCode, itemName: o.itemName, kilos: o.kilos, linearMetres: o.linearMetres, producedMetres: o.producedMetres, plannedEnd: o.plannedEnd, status: o.status,
                     salesOrder: o.salesOrder, customer: o.customer, rolls: o.rolls, producedQty: o.producedQty, lastRoll: o.lastRoll } : {});
           });
           case 'PmGetStageEvents': return p.day === DateFmt.toIso(day0) ? events.map(evRow) : [];
           case 'PmGetOrderStages': return events.filter(function (e) { return String(e.findoc) === String(p.findoc); })
             .sort(function (a, b) { return a.t - b.t; }).map(evRow);
           case 'PmGetTodayProduction': return Object.keys(rollTimes).map(function (k) {
-            return { machine: +k, rolls: rollTimes[k].length, kg: rollTimes[k].length * (k.charAt(0) === '3' ? 22 : 78) };
+            return { machine: +k, rolls: rollTimes[k].length, kg: rollTimes[k].length * (k.charAt(0) === '3' ? 22 : 78),
+                     metres: rollTimes[k].length * (k.charAt(0) === '3' ? 22 : 78) * 20 };
           });
           case 'GetShifts': return machines.map(function (m) {
             return shiftRow(m.id, m.phase === 3001 && m.id !== 303 ? [1, 1, 1] : m.id === 202 ? [0, 0, 0] : [1, 1, 0]);
@@ -1245,7 +1254,7 @@
           case 'GetProductionRolls': {
             var o = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];
             var n = o ? o.rolls : 0, rows = [];
-            for (var i = 0; i < n; i++) rows.push({ fincode: 'ΚΠ' + (1000 + i), trndate: DateFmt.toIso(now), qty: o.producedQty / n, lot: '261116' + String(i + 1).padStart(3, '0') });
+            for (var i = 0; i < n; i++) rows.push({ fincode: 'ΚΠ' + (1000 + i), trndate: DateFmt.toIso(now), qty: o.producedQty / n, metres: o.producedMetres / n, lot: '261116' + String(i + 1).padStart(3, '0') });
             return rows;
           }
         }

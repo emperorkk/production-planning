@@ -225,7 +225,8 @@
           var pr = order._prod;
           tipExtra += '\n\n🏭 Παραγωγή: ' + pr.producedQty.toLocaleString('el-GR') + ' / ' +
                       (order.kilos || 0).toLocaleString('el-GR') + ' κ. (' + _prodPct(order) + '%)' +
-                      (order.linearMetres > 0 ? ' · εντολή ' + order.linearMetres.toLocaleString('el-GR') + ' μ.' : '') +
+                      ((pr.producedMetres || 0) > 0 || order.linearMetres > 0
+                        ? ' · ' + (pr.producedMetres || 0).toLocaleString('el-GR') + (order.linearMetres > 0 ? ' / ' + order.linearMetres.toLocaleString('el-GR') : '') + ' μ.' : '') +
                       ' · ' + pr.rolls + ' ρολά' +
                       (pr.firstLot ? '\nLot: ' + pr.firstLot + (pr.lastLot && pr.lastLot !== pr.firstLot ? ' – ' + pr.lastLot : '') : '');
         }

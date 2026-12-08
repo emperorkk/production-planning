@@ -252,7 +252,7 @@
     },
 
     // ── Production progress (CCCFXPRDOPRD) ─────────────────────────────────
-    // ids: order ids actually shown. Returns { id: { rolls, producedQty, firstDate, lastDate, firstLot, lastLot } }
+    // ids: order ids actually shown. Returns { id: { rolls, producedQty (kg), producedMetres (m), firstDate, lastDate, firstLot, lastLot } }
     getProduction: async function (ids) {
       var out = {};
       ids = (ids || []).filter(function (x) { return /^\d+$/.test(String(x)) || Soft1Bridge.isMock; });
@@ -263,6 +263,7 @@
           if (!o || (i % 2 && o.status !== 1)) return;
           var rolls = o.status === 1 ? 6 : 3;
           out[id] = { rolls: rolls, producedQty: o.status === 1 ? o.kilos : Math.round(o.kilos * 0.4),
+                      producedMetres: o.status === 1 ? o.linearMetres : Math.round(o.linearMetres * 0.4),
                       firstDate: new Date(), lastDate: new Date(), firstLot: '260914001', lastLot: '26091400' + rolls };
         });
         return out;
@@ -273,6 +274,7 @@
           out[String(r.id)] = {
             rolls:       parseInt(r.rolls, 10) || 0,
             producedQty: parseFloat(r.producedQty) || 0,
+            producedMetres: parseFloat(r.producedMetres) || 0,
             firstDate:   _parseDate(r.firstDate),
             lastDate:    _parseDate(r.lastDate),
             firstLot:    r.firstLot != null ? String(r.firstLot) : '',
@@ -288,7 +290,7 @@
         var p = (await DataService.getProduction([orderId]))[orderId];
         if (!p) return [];
         var rows = [];
-        for (var i = 1; i <= p.rolls; i++) rows.push({ fincode: 'ΚΠ' + (378540 + i), trndate: new Date(), qty: Math.round(p.producedQty / p.rolls * 100) / 100, lot: '26091400' + i, whouse: 1002 });
+        for (var i = 1; i <= p.rolls; i++) rows.push({ fincode: 'ΚΠ' + (378540 + i), trndate: new Date(), qty: Math.round(p.producedQty / p.rolls * 100) / 100, metres: Math.round(p.producedMetres / p.rolls), lot: '26091400' + i, whouse: 1002 });
         return rows;
       }
       return Soft1Bridge.dataset('GetProductionRolls', { findoc: parseInt(orderId, 10) });
