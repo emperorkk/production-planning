@@ -224,7 +224,9 @@
         if (order._prod) {
           var pr = order._prod;
           tipExtra += '\n\n🏭 Παραγωγή: ' + pr.producedQty.toLocaleString('el-GR') + ' / ' +
-                      (order.kilos || 0).toLocaleString('el-GR') + ' (' + _prodPct(order) + '%) · ' + pr.rolls + ' ρολά' +
+                      (order.kilos || 0).toLocaleString('el-GR') + ' κ. (' + _prodPct(order) + '%)' +
+                      (order.linearMetres > 0 ? ' · εντολή ' + order.linearMetres.toLocaleString('el-GR') + ' μ.' : '') +
+                      ' · ' + pr.rolls + ' ρολά' +
                       (pr.firstLot ? '\nLot: ' + pr.firstLot + (pr.lastLot && pr.lastLot !== pr.firstLot ? ' – ' + pr.lastLot : '') : '');
         }
         if (order._skipSetup) tipExtra += '\n♻ Συνδυασμός με προηγούμενη — χωρίς setup';

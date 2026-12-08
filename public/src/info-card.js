@@ -187,8 +187,9 @@
           var pct = o.kilos > 0 ? Math.round(total / o.kilos * 100) : null;
           box.className = 'mc-prod-body';
           box.innerHTML =
-            '<div class="mc-prod-sum"><b>' + _num(total) + '</b> / ' + _num(o.kilos || 0) +
-            (pct != null ? ' (' + pct + '%)' : '') + ' · <b>' + rolls.length + '</b> ρολά</div>' +
+            '<div class="mc-prod-sum"><b>' + _num(total) + '</b> / ' + _num(o.kilos || 0) + ' κ.' +
+            (pct != null ? ' (' + pct + '%)' : '') + (o.linearMetres > 0 ? ' · εντολή ' + _num(o.linearMetres) + ' μ.' : '') +
+            ' · <b>' + rolls.length + '</b> ρολά</div>' +
             '<div class="mc-prod-bar"><div style="width:' + Math.min(100, pct || 0) + '%"></div></div>' +
             '<table class="mc-rolls"><thead><tr><th>Lot</th><th>Ημ/νία</th><th>Ποσ.</th></tr></thead><tbody>' +
             rolls.map(function (r) {

@@ -1,7 +1,7 @@
 # HANDOVER — Production Planning (Vlachos Bros)
 
 > Read this first. It contains everything a new chat session needs to pick up where the previous one left off.
-> **Current version: v0.10.0** (branch `claude/youthful-brahmagupta-hfolsi`, pending merge to `main`; last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
+> **Current version: v0.10.0** (live on `main`, last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
 
 ---
 
@@ -164,7 +164,7 @@ Verified with a native getData of week 47:
 - Flags travel as a 21-char string `'S11 S12 S13 S21 … S73'` of 0/1 (`lines:[{rsrc, s}]`).
 
 ### Production progress — `CCCFXPRDOPRD`
-One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % = Σ`QTY1` / order `QTY1` (assumes same unit, kg). Only the FINDOCs on the visible Gantt are requested.
+One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % = Σ`QTY1` / order `QTY1` (assumes same unit, kg). `QTY2` = produced metres per roll (added 12/2026, not used yet — wait for the user). Only the FINDOCs on the visible Gantt are requested.
 
 ### Phase chain — `CCCFXPRNOMINAL`
 Lines `MTRL, LINENUM, RAW1MTRL..RAW4MTRL, PRDMTRL, STAGE, PRDQTY1, PRDQTY2`. `PRDMTRL` is produced from the RAWs. **Predecessor** of an order (mtrl X) = any order producing one of X's raws, with the same sales order when both are known. Violation = order starts before its predecessor ends.
@@ -246,7 +246,7 @@ Implementation notes:
 | 0.8.1 | Planner Excel: «Αρ. εντολής» (FINCODE) next to the order id (sheets Πρόγραμμα + Παραγγελίες); AJS orders select returns `fincode` |
 | 0.9.0 | Planner: **reserve machine (`FINDOC.BOOL01`) / lock production day (`BOOL02`)** via right-click (AJS `SetOrderLocks`, `/api/order-locks`; enforced in drag/drop, auto-place, unschedule and server-side in `SaveSchedule`); printing (1xxx) keeps its machine as the suggested one; auto-place continues into following weeks and creates missing calendars (after asking); order materials (`GetOrderMaterials`). Production app: state counters as filters, (i) «Πώς υπολογίζεται» per page, lock chips in Πρόγραμμα ημέρας |
 | 0.9.1 | Planner: order cards coloured per production phase (+ matching dot in the Gantt phase headers); STAGELINES confirmed |
-| 0.10.0 | Production app: **open / close production orders** (AJS `SetProdOrdStatus`, `/api/order-status`, full access only) — button on each card in Εντολές παραγωγής (also in a customer order's list), in the order sheet and as an icon in Πρόγραμμα ημέρας. Created (−1) → Άνοιγμα (Released 0) only; Released ⇄ Complete (Κλείσιμο / Επανάνοιγμα); never back to Created. Asks for confirmation |
+| 0.10.0 | Production app: **open / close production orders** (AJS `SetProdOrdStatus`, `/api/order-status`, full access only) — button on each card in Εντολές παραγωγής (also in a customer order's list), in the order sheet and as an icon in Πρόγραμμα ημέρας. Created (−1) → Άνοιγμα (Released 0) only; Released ⇄ Complete (Κλείσιμο / Επανάνοιγμα); never back to Created. Asks for confirmation. **Order metres** (`MTRLINES.QTY2` = linearMetres) shown next to kilos (`QTY1`) on every production-order card: Τρέχουσες (needs `PmGetMachineNow` → `L0.QTY2 AS linearMetres` — paste AJS), Εντολές παραγωγής, order sheet, Πρόγραμμα ημέρας, planner info card + Gantt tooltip. Produced stays kg only — `CCCFXPRDOPRD.QTY2` (produced metres) now exists but is **not used yet** (user's call) |
 
 ### Status
 - ✅ Worker live at vbpp.onecode.win; login works against Vlachos Soft1; data loads (user reported speed + encoding issues → fixed).

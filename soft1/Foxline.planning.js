@@ -956,7 +956,7 @@ function PmGetMachineNow(Prms)
    "SELECT R.RSRC AS id, R.CODE AS code, R.NAME AS name, R.CCCFXSTAGE AS phase" +
    ", E.findoc, E.stage, E.line, E.since, E.operator" +
    ", F.FINCODE AS fincode, M.CODE AS itemCode, M.NAME AS itemName" +
-   ", L0.QTY1 AS kilos, L0.DATE02 AS plannedEnd, D.MTRSTS AS status" +
+   ", L0.QTY1 AS kilos, L0.QTY2 AS linearMetres, L0.DATE02 AS plannedEnd, D.MTRSTS AS status" +
    ", S.FINCODE AS salesOrder, (SELECT NAME FROM TRDR WHERE TRDR = S.TRDR) AS customer" +
    ", P.rolls, P.producedQty, P.lastRoll" +
    " FROM RSRC R" +
