@@ -194,6 +194,7 @@ Only `SOSOURCE=5171`, own company, `MTRSTS<>1`. **Order locks** (v0.9): `FINDOC.
 | `GetProduction` | `findocs` ('1,2,3', ≤1000) | per order `{id, rolls, producedQty, firstDate, lastDate, firstLot, lastLot}` |
 | `GetOrderMaterials` | `findoc` | materials of the order (`MTRLINES` MTRTYPE 0, SOSOURCE 5171, SODTYPE 51) `{lineNum, mtrl, code, name, qty, unit}` — planner order card + production app order sheet |
 | `SetOrderLocks` | `findoc`, `machineLock` 0/1, `dayLock` 0/1, `machine`, `start`, `end` | sets `FINDOC.BOOL01` (reserved machine; also writes CCCFXRSRC) / `BOOL02` (locked production day; also writes DATE01/02) — worker `/api/order-locks` (full access) |
+| `SetProdOrdStatus` | `findoc` ('1,2,3' / '1;2;3', ≤500), `status` 0/1 (aliases `FINDOC`, `MTRSTS`) | opens/closes production orders: `MTRDOC.MTRSTS` via the `PRDODOC` object (0 = Released, 1 = Complete; -1 = Created is set only on first posting and never written here) → `{ updated, unchanged, errors[] }` — UI button not wired yet |
 | `GetProductionRolls` | `findoc` | every roll `{fincode, trndate, qty, lot, mtrlot, whouse}` |
 | `SaveSchedule` | `orders:[{findoc, machine, start, end, origMachine, origStart, origEnd}]` (YYYY-MM-DD HH:MM) | `{ success, saved, skipped, conflicts, errors[] }` |
 | `GetCalendarWeek` | `monday` | `{ success, exists, header{id,code,wk}, data:[machine rows + S11..S73 + lineId] }` (all active machines, left-joined) |

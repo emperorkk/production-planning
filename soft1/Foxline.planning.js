@@ -24,6 +24,9 @@
 //   SetOrderLocks         findoc, machineLock 0|1, dayLock 0|1, machine, start, end
 //                         BOOL01 = reserved machine (also writes CCCFXRSRC), BOOL02 = locked production day
 //                         (also writes DATE01/DATE02); SaveSchedule refuses moves that break a lock
+//   SetProdOrdStatus      findoc ('1,2,3' or '1;2;3', ≤500), status 0|1  (aliases FINDOC, MTRSTS)
+//                         MTRDOC.MTRSTS via the PRDODOC object: 0 = Released, 1 = Complete
+//                         (-1 = Created is never written) → { success, updated, unchanged, errors:[...] }
 //   SaveSchedule          orders:[{findoc, machine|null, start|null, end|null,
 //                                  origMachine, origStart, origEnd}]   (orig* = values when loaded;
 //                                  if the DB changed since, the order is NOT written → conflict)
@@ -685,6 +688,98 @@ function SetOrderLocks(Prms)
  catch (e) { return responseError("SQL error: " + (e.message || e.description || e)); }
  var resp = {};
  resp.success = true; resp.findoc = findoc; resp.machineLock = ml; resp.dayLock = dl;
+ return resp;
+}
+
+// Open / close production orders (PRDODOC) — MTRDOC.MTRSTS:
+//   -1 = Created  (set only when the order is first posted; never written here)
+//    0 = Released (open)
+//    1 = Complete (closed)
+// Goes through the PRDODOC object (not a plain UPDATE) so Soft1's own posting logic runs.
+// Params: findoc  '123' | '1,2,3' | '1;2;3'  (also FINDOC), status 0|1 (also MTRSTS)
+// → { success, updated, unchanged, errors:[{findoc, error}] }
+function SetProdOrdStatus(Prms)
+{
+ if (!checkClientId(Prms)) return responseError();
+
+ var rawIds = (Prms.findoc !== undefined && Prms.findoc !== null) ? Prms.findoc : Prms.FINDOC;
+ var rawSts = (Prms.status !== undefined && Prms.status !== null) ? Prms.status : Prms.MTRSTS;
+ if (rawIds === undefined || rawIds === null || String(rawIds) == '') return responseError("Δεν έχει δοθεί ID παραστατικού.");
+ if (rawSts === undefined || rawSts === null || String(rawSts) == '') return responseError("Δεν έχει δοθεί η παράμετρος MTRSTS (κατάσταση).");
+
+ var status = String(rawSts);
+ if (status != '0' && status != '1')
+   return responseError("Η κατάσταση πρέπει να είναι 0 (Released) ή 1 (Complete).");
+ status = parseInt(status, 10);
+
+ var parts = String(rawIds).replace(/;/g, ',').split(',');
+ var ids = [];
+ for (var i = 0; i < parts.length; i++) {
+   var p = parts[i].replace(/^\s+|\s+$/g, '');
+   if (p == '') continue;
+   if (!isInt(p)) return responseError("Μη έγκυρο ID παραστατικού: " + p);
+   ids.push(parseInt(p, 10));
+ }
+ if (ids.length == 0) return responseError("Δεν έχει δοθεί ID παραστατικού.");
+ if (ids.length > 500) return responseError("Έως 500 παραστατικά ανά κλήση.");
+
+ var resp = {};
+ resp.success   = true;
+ resp.status    = status;
+ resp.updated   = 0;
+ resp.unchanged = 0;
+ resp.errors    = [];
+
+ var ds;
+ try {
+   ds = X.GETSQLDATASET(
+     "SELECT F.FINDOC, F.FINCODE, ISNULL(D.MTRSTS, -1) AS MTRSTS FROM FINDOC F" +
+     " INNER JOIN MTRDOC D ON D.FINDOC = F.FINDOC" +
+     " WHERE F.COMPANY = " + company() + " AND F.SOSOURCE = 5171" +
+     " AND F.FINDOC IN (" + ids.join(',') + ")", null);
+ }
+ catch (e) { return responseError("SQL error: " + (e.message || e.description || e)); }
+
+ var found = {};
+ var myObj = null;
+ try {
+   ds.FIRST;
+   while (!ds.EOF()) {
+     var findoc = ds.FINDOC;
+     found[findoc] = true;
+     if (String(ds.MTRSTS) == String(status)) { resp.unchanged++; ds.NEXT; continue; }
+     try {
+       if (myObj == null) myObj = X.CREATEOBJ("PRDODOC");
+       myObj.DBLOCATE(findoc);
+       var mtrTbl = myObj.FINDTABLE("MTRDOC");
+       mtrTbl.SETREADONLY('MTRSTS', 0);
+       mtrTbl.EDIT;
+       mtrTbl.MTRSTS = status;
+       mtrTbl.POST;
+       mtrTbl.SETREADONLY('MTRSTS', 1);
+       myObj.DBPOST;
+       resp.updated++;
+     }
+     catch (e) {
+       var objErr = '';
+       try { if (myObj != null) objErr = myObj.GETLASTERROR; } catch (e2) {}
+       resp.errors.push({ findoc: findoc, fincode: ds.FINCODE,
+                          error: (e.message || e.description || e) + (objErr ? ' — ' + objErr : '') });
+       // start the next document on a clean object
+       try { if (myObj != null) myObj.FREE; } catch (e3) {}
+       myObj = null;
+     }
+     ds.NEXT;
+   }
+ }
+ finally {
+   if (myObj != null) myObj.FREE;
+ }
+
+ for (var k = 0; k < ids.length; k++)
+   if (!found[ids[k]]) resp.errors.push({ findoc: ids[k], error: 'Not found' });
+
+ if (resp.errors.length > 0 && resp.updated == 0 && resp.unchanged == 0) resp.success = false;
  return resp;
 }
 
