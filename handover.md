@@ -202,6 +202,7 @@ Only `SOSOURCE=5171`, own company, `MTRSTS<>1`. **Order locks** (v0.9): `FINDOC.
 | `GetOrderDetails` | `findoc` | 〃 (fincode, item, customer, sales order, PO, delivery, qty, status, machine, remarks) |
 | `GetProduction` | `findocs` ('1,2,3', ≤1000) | per order `{id, rolls, producedQty, firstDate, lastDate, firstLot, lastLot}` |
 | `GetOrderMaterials` | `findoc` | materials of the order (`MTRLINES` MTRTYPE 0, SOSOURCE 5171, SODTYPE 51) `{lineNum, mtrl, code, name, qty, unit}` — planner order card + production app order sheet |
+| `GetOrderMaterialMoves` | `findoc` | raw materials used (`CCCFXPRDOIN`, dir `in`) / returned (`CCCFXPRDOOUT`, dir `out`) `{dir, mtrl, code, name, qty (kg), mtrlot, itedoc}` — merged with GetOrderMaterials in both order cards |
 | `SetOrderLocks` | `findoc`, `machineLock` 0/1, `dayLock` 0/1, `machine`, `start`, `end` | sets `FINDOC.BOOL01` (reserved machine; also writes CCCFXRSRC) / `BOOL02` (locked production day; also writes DATE01/02) — worker `/api/order-locks` (full access) |
 | `SetProdOrdStatus` | `findoc` ('1,2,3' / '1;2;3', ≤500), `status` 0/1 (aliases `FINDOC`, `MTRSTS`) | opens/closes production orders: `MTRDOC.MTRSTS` via the `PRDODOC` object (0 = Released, 1 = Complete; -1 = Created is set only on first posting and never written here) → `{ updated, unchanged, errors[] }` — worker `/api/order-status` (full access) |
 | `GetProductionRolls` | `findoc` | every roll `{fincode, trndate, qty, lot, mtrlot, whouse}` |
