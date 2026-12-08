@@ -163,6 +163,10 @@ Verified with a native getData of week 47:
 - No calendar row for a machine/week = **machine unavailable**. Provisional shifts are browser-only (per session) unless converted «Σε Soft1».
 - Flags travel as a 21-char string `'S11 S12 S13 S21 … S73'` of 0/1 (`lines:[{rsrc, s}]`).
 
+### Units of measure (confirmed by the user, 12/2026)
+- **Metres exist only in production orders (`MTRLINES.QTY2`, SOSOURCE 5171) and production documents (`CCCFXPRDOPRD.QTY2`).** Never read or show metres for customer orders.
+- Customer orders (SOSOURCE 1351): `QTY1` = kg. A **third unit** on customer orders is planned for a future release; the user will specify it. Until then «Τελικό είδος» on customer order cards is kg only.
+
 ### Production progress — `CCCFXPRDOPRD`
 One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % (v0.12) = Σ`QTY2` / order `QTY2` (metres); kg (Σ`QTY1` / order `QTY1`) only when the order has no metres. `QTY2` = produced metres per roll (v0.11: `producedMetres` = Σ`QTY2`, shown next to kg everywhere). Only the FINDOCs on the visible Gantt are requested.
 
