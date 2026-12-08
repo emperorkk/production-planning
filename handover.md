@@ -1,7 +1,7 @@
 # HANDOVER — Production Planning (Vlachos Bros)
 
 > Read this first. It contains everything a new chat session needs to pick up where the previous one left off.
-> **Current version: v0.12.1** (live on `main`, last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
+> **Current version: v0.13.0** (branch `claude/youthful-brahmagupta-hfolsi`, pending merge to `main`; last updated 2026-12-08). Short rules for agents are in `CLAUDE.md`.
 
 ---
 
@@ -170,6 +170,9 @@ Verified with a native getData of week 47:
 ### Production progress — `CCCFXPRDOPRD`
 One row = one produced **roll**: `FINDOC` (production order), `FINCODE` (ΚΠ…), `TRNDATE`, `MTRL`, `CODE`, `NAME`, `MTRLOT`, `QTY1`, `LOTCODE`, `ITEDOC`, `WHOUSE`. Progress % (v0.12) = Σ`QTY2` / order `QTY2` (metres); kg (Σ`QTY1` / order `QTY1`) only when the order has no metres. `QTY2` = produced metres per roll (v0.11: `producedMetres` = Σ`QTY2`, shown next to kg everywhere). Only the FINDOCs on the visible Gantt are requested.
 
+### Material moves — `CCCFXPRDOIN` (used) / `CCCFXPRDOOUT` (returned)
+Same columns: `FINDOC` (the PRDODOC), `MTRL`, `CODE`, `NAME` (raw material or previous-phase product), `QTY1` (kg), `MTRLOT` (lot of the material used — mostly shared with the previous phase's products), `ITEDOC` (stock document). AJS `GetOrderMaterialMoves(findoc)` → `{ dir:'in'|'out', mtrl, code, name, qty, mtrlot, itedoc }`. UI merges them per material with the planned lines (`GetOrderMaterials`): Πλάνο / Ανάλωση / Επιστροφή (+ lots); used-but-not-planned materials are marked `*` / italic.
+
 ### Phase chain — `CCCFXPRNOMINAL`
 Lines `MTRL, LINENUM, RAW1MTRL..RAW4MTRL, PRDMTRL, STAGE, PRDQTY1, PRDQTY2`. `PRDMTRL` is produced from the RAWs. **Predecessor** of an order (mtrl X) = any order producing one of X's raws, with the same sales order when both are known. Violation = order starts before its predecessor ends.
 
@@ -254,6 +257,7 @@ Implementation notes:
 | 0.11.0 | **Produced metres** = Σ`CCCFXPRDOPRD.QTY2` next to produced kg: `producedMetres` in `GetProduction` / `_prodApply` (Pm* order rows, PmGetMachineNow), `metres` per roll in `GetProductionRolls`, `metres` per machine in `PmGetTodayProduction` — paste AJS. UI: «640 / 1.200 kg» + «12.800 / 24.000 m» on running / order cards, today's totals (KPI, phase header, idle machine card), order sheet + rolls table (m column), planner info card (Μέτρα column) and Gantt tooltip |
 | 0.12.0 | **Progress % in metres** (produced Σ`QTY2` / order `QTY2`, kg fallback when the order has no metres) everywhere: production app cards + sheet, planner Gantt bar/tooltip, info card. **Customer order cards: «Τελικό είδος» produced / ordered kg + %** — ordered = Σ`QTY1` of the sales-order item lines (`SODTYPE 51`), produced = Σ`CCCFXPRDOPRD.QTY1` of the linked production orders (`FINDOCS` = sales order) whose `MTRL` is one of those items (`PmSearchCustomerOrders` → `finalOrderedKg`, `finalProducedKg` — paste AJS). The card's bar is unchanged (completed / total production orders) |
 | 0.12.1 | Production orders / documents always show **both kg and m**, also when a value is 0 (cards, order sheet, Πρόγραμμα ημέρας, today's totals, planner info card + Gantt tooltip); the order card always shows its progress block. No AJS change |
+| 0.13.0 | **Raw materials used / returned per production order**: AJS `GetOrderMaterialMoves` (`CCCFXPRDOIN` + `CCCFXPRDOOUT`, shared dataset) — paste AJS. «Υλικά εντολής» in the production app's order sheet and the planner info card now shows Πλάνο / Ανάλωση / Επιστροφή per material (+ lot ids, totals); materials used but not planned are added. If the dataset fails the planned list still shows |
 
 ### Status
 - ✅ Worker live at vbpp.onecode.win; login works against Vlachos Soft1; data loads (user reported speed + encoding issues → fixed).

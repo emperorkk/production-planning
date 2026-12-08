@@ -361,3 +361,8 @@ button.card:active { transform: scale(.995); }
 /* Customer order card: final item produced vs ordered (kg) */
 .meta.final { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .meta.final b.ok { color: var(--ok); }
+
+/* Υλικά εντολής: planned / used (CCCFXPRDOIN) / returned (CCCFXPRDOOUT) */
+.mat-table .mat-name { white-space: normal; }
+.mat-table td.num { white-space: nowrap; }
+.mat-table tr.unplanned td:first-child .mono::after { content: ' *'; color: var(--warn); }

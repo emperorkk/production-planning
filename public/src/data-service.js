@@ -307,6 +307,20 @@
       return Soft1Bridge.dataset('GetOrderMaterials', { findoc: parseInt(orderId, 10) });
     },
 
+    // Raw materials used (dir 'in', CCCFXPRDOIN) / returned (dir 'out', CCCFXPRDOOUT) by one order
+    // → [{ dir, mtrl, code, name, qty (kg), mtrlot, itedoc }]
+    getOrderMaterialMoves: async function (orderId) {
+      if (Soft1Bridge.isMock) {
+        var o = Soft1Bridge.mockData.productionOrders.filter(function (r) { return r.id === orderId; })[0];
+        if (!o) return [];
+        var used = Math.round(o.kilos * 0.6);
+        return [{ dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ', qty: used, mtrlot: 295958, itedoc: 521989 },
+                { dir: 'in', mtrl: 7269, code: '30004848', name: 'OPP LTS TRANS 30μ-880χιλ', qty: 25, mtrlot: '', itedoc: 521993 },
+                { dir: 'out', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ', qty: 12, mtrlot: 295958, itedoc: 645039 }];
+      }
+      return Soft1Bridge.dataset('GetOrderMaterialMoves', { findoc: parseInt(orderId, 10) });
+    },
+
     // ── Production calendar (CCCFXPCAL) ────────────────────────────────────
     calendar: function (action, body) { return Soft1Bridge.calendar(action, body || {}); },
 

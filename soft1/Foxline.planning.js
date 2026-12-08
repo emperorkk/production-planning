@@ -20,6 +20,10 @@
 //   GetProductionRolls    findoc                  every roll of one order → { fincode, trndate, qty (kg), metres, lot, mtrlot, whouse }
 //   GetOrderMaterials     findoc                  materials of one order (MTRLINES MTRTYPE 0, SODTYPE 51)
 //                                                 → { lineNum, mtrl, code, name, qty, unit }
+//   GetOrderMaterialMoves findoc                  raw materials / previous-phase products actually used by one order
+//                                                 dir 'in'  = CCCFXPRDOIN  (issued to the order)
+//                                                 dir 'out' = CCCFXPRDOOUT (returned during the process)
+//                                                 → { dir, mtrl, code, name, qty (kg, QTY1), mtrlot, itedoc }
 // Writes:
 //   SetOrderLocks         findoc, machineLock 0|1, dayLock 0|1, machine, start, end
 //                         BOOL01 = reserved machine (also writes CCCFXRSRC), BOOL02 = locked production day
@@ -391,6 +395,24 @@ function GetProductionRolls(Prms)
    " FROM CCCFXPRDOPRD P INNER JOIN FINDOC F ON F.FINDOC = P.FINDOC" +
    " WHERE F.COMPANY = " + company() + " AND P.FINDOC = " + parseInt(Prms.findoc, 10) +
    " ORDER BY P.TRNDATE, P.LOTCODE");
+}
+
+// Raw materials used (CCCFXPRDOIN) and returned (CCCFXPRDOOUT) by one production order.
+// FINDOC = the PRDODOC, MTRL/CODE/NAME = raw material or previous-phase product, QTY1 = kg,
+// MTRLOT = lot of the material used, ITEDOC = the stock document of the movement.
+function GetOrderMaterialMoves(Prms)
+{
+ if (!checkClientId(Prms)) return responseError();
+ if (!isInt(Prms.findoc)) return responseError("findoc must be an integer");
+ var findoc = parseInt(Prms.findoc, 10);
+ function part(dir, table) {
+   return "SELECT '" + dir + "' AS dir, X.MTRL AS mtrl, X.CODE AS code, X.NAME AS name, X.QTY1 AS qty" +
+          ", X.MTRLOT AS mtrlot, X.ITEDOC AS itedoc" +
+          " FROM " + table + " X INNER JOIN FINDOC F ON F.FINDOC = X.FINDOC" +
+          " WHERE X.FINDOC = " + findoc + " AND F.COMPANY = " + company();
+ }
+ return sqlRows(part('in', 'CCCFXPRDOIN') + " UNION ALL " + part('out', 'CCCFXPRDOOUT') +
+                " ORDER BY dir, code, itedoc");
 }
 
 // Materials of one production order (raw-material lines of the order)

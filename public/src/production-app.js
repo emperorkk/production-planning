@@ -92,6 +92,26 @@
     var v = m > 0 ? (parseFloat(prodM) || 0) / m : k > 0 ? (parseFloat(prodKg) || 0) / k : 0;
     return Math.min(100, Math.round(v * 100));
   }
+  // Planned materials (GetOrderMaterials) + used (CCCFXPRDOIN) / returned (CCCFXPRDOOUT) per material.
+  // Materials used but not planned (e.g. a substitute) are added after the planned ones.
+  function mergeMaterials(planned, moves) {
+    var out = [], by = {};
+    function row(key, code, name) {
+      if (!by[key]) { by[key] = { code: code, name: name, unit: '', planned: null, used: 0, returned: 0, lots: [] }; out.push(by[key]); }
+      return by[key];
+    }
+    (planned || []).forEach(function (m) {
+      var r = row(String(m.mtrl || m.code), m.code, m.name);
+      r.planned = (r.planned || 0) + (parseFloat(m.qty) || 0); r.unit = m.unit || r.unit;
+    });
+    (moves || []).forEach(function (m) {
+      var r = row(String(m.mtrl || m.code), m.code, m.name), q = parseFloat(m.qty) || 0;
+      if (m.dir === 'out') r.returned += q; else r.used += q;
+      var lot = m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';
+      if (lot && r.lots.indexOf(lot) < 0) r.lots.push(lot);
+    });
+    return out;
+  }
   function dur(min) {
     min = Math.max(0, Math.round(min));
     var h = Math.floor(min / 60), m = min % 60;
@@ -686,8 +706,12 @@
     state.sheet = { type: 'order', id: String(id) };
     try {
       var res = await Promise.all([ds('GetOrderDetails', { findoc: id }), ds('GetProductionRolls', { findoc: id }),
-                                   ds('PmGetOrderStages', { findoc: id }), ds('GetOrderMaterials', { findoc: id })]);
-      var mats = res[3] || [];
+                                   ds('PmGetOrderStages', { findoc: id }), ds('GetOrderMaterials', { findoc: id }),
+                                   ds('GetOrderMaterialMoves', { findoc: id }).catch(function (e) { console.warn('material moves:', e); return null; })]);
+      var mats = res[3] || [], moves = res[4];
+      var matRows = mergeMaterials(mats, moves || []);
+      var usedKg = 0, retKg = 0;
+      (moves || []).forEach(function (m) { if (m.dir === 'out') retKg += parseFloat(m.qty) || 0; else usedKg += parseFloat(m.qty) || 0; });
       var o = res[0][0];
       var stages = res[2].map(function (r) { return { t: parseDate(r.t), info: stageInfo(r.stage, r.line), operator: r.operator, minutes: r.minutes, remarks: r.remarks }; })
         .filter(function (r) { return r.t; });
@@ -711,11 +735,19 @@
           '<dt>Παραγγελία</dt><dd>' + esc(o.salesOrder || '—') + (o.customerPO ? ' · PO ' + esc(o.customerPO) : '') + '</dd>' +
           (o.remarks ? '<dt>Σχόλια</dt><dd>' + esc(o.remarks) + '</dd>' : '') +
         '</dl>' +
-        (mats.length ? '<div class="sheet-sec">Υλικά εντολής <span>' + mats.length + '</span></div>' +
-          '<table class="table"><thead><tr><th>Κωδικός</th><th>Υλικό</th><th class="num">Ποσ.</th></tr></thead><tbody>' +
-          mats.map(function (m) {
-            return '<tr><td class="mono">' + esc(m.code) + '</td><td>' + esc(m.name) + '</td><td class="num">' + num(m.qty, 1) + (m.unit ? ' ' + esc(m.unit) : '') + '</td></tr>';
-          }).join('') + '</tbody></table>' : '') +
+        (matRows.length ? '<div class="sheet-sec">Υλικά εντολής <span>' + matRows.length +
+            (moves ? ' · ανάλωση ' + num(usedKg, 1) + ' kg · επιστροφή ' + num(retKg, 1) + ' kg' : '') + '</span></div>' +
+          '<table class="table mat-table"><thead><tr><th>Υλικό</th><th class="num">Πλάνο</th>' +
+            (moves ? '<th class="num">Ανάλωση</th><th class="num">Επιστρ.</th>' : '') + '</tr></thead><tbody>' +
+          matRows.map(function (m) {
+            return '<tr' + (m.planned == null ? ' class="unplanned" title="Δεν υπάρχει στα υλικά της εντολής"' : '') + '>' +
+              '<td><span class="mono">' + esc(m.code) + '</span><div class="c-sub mat-name">' + esc(m.name) + '</div>' +
+                (m.lots.length ? '<div class="c-sub">lot ' + esc(m.lots.join(', ')) + '</div>' : '') + '</td>' +
+              '<td class="num">' + (m.planned == null ? '—' : num(m.planned, 1) + (m.unit ? ' ' + esc(m.unit) : '')) + '</td>' +
+              (moves ? '<td class="num">' + (m.used ? num(m.used, 1) : '—') + '</td><td class="num">' + (m.returned ? num(m.returned, 1) : '—') + '</td>' : '') +
+              '</tr>';
+          }).join('') + '</tbody></table>' +
+          (moves === null ? '<p class="hint" style="margin-top:6px">Οι αναλώσεις / επιστροφές δεν είναι διαθέσιμες.</p>' : '') : '') +
         (stages.length ? '<div class="sheet-sec">Ιστορικό σταδίων <span>' + stages.length + '</span></div>' +
           '<table class="table"><thead><tr><th>Ώρα</th><th>Στάδιο</th><th>Χειριστής</th><th class="num">Διάρκεια</th></tr></thead><tbody>' +
           stages.map(function (r, i) {
@@ -1260,8 +1292,17 @@
           });
           case 'GetOrderMaterials': {
             var om = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];
-            return om ? [{ lineNum: 1, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: om.kilos * 0.95, unit: 'KG' },
-                         { lineNum: 2, code: 'PL262/CF60', name: 'Σύστημα Κόλλας PL262/CF60', qty: om.kilos * 0.08, unit: 'KG' }] : [];
+            return om ? [{ lineNum: 1, mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: om.kilos * 0.95, unit: 'KG' },
+                         { lineNum: 2, mtrl: 33898, code: 'PL262/CF60', name: 'Σύστημα Κόλλας PL262/CF60', qty: om.kilos * 0.08, unit: 'KG' }] : [];
+          }
+          case 'GetOrderMaterialMoves': {
+            var mo = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];
+            if (!mo || !mo.producedQty) return [];
+            var used = mo.producedQty * 1.02;
+            return [{ dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.6), mtrlot: 295958, itedoc: 521989 },
+                    { dir: 'in', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: Math.round(used * 0.35), mtrlot: 295964, itedoc: 521992 },
+                    { dir: 'in', mtrl: 7269, code: '30004848', name: 'OPP LTS TRANS 30μ-880χιλ-30 ICT-JINDAL', qty: Math.round(used * 0.05), mtrlot: '', itedoc: 521993 },
+                    { dir: 'out', mtrl: 78061, code: '30006392', name: 'PP CAST MET LOW COF 30μ-840χιλ', qty: 40, mtrlot: 295964, itedoc: 645039 }];
           }
           case 'GetProductionRolls': {
             var o = orders.filter(function (x) { return String(x.id) === String(p.findoc); })[0];

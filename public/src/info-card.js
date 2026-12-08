@@ -19,6 +19,26 @@
     var n = parseFloat(v);
     return isNaN(n) ? String(v) : n.toLocaleString('el-GR', { maximumFractionDigits: 3 });
   }
+  // Planned materials (GetOrderMaterials) + used (CCCFXPRDOIN) / returned (CCCFXPRDOOUT) per material.
+  // Materials used but not planned (e.g. a substitute) are added after the planned ones.
+  function _mergeMaterials(planned, moves) {
+    var out = [], by = {};
+    function row(key, code, name) {
+      if (!by[key]) { by[key] = { code: code, name: name, unit: '', planned: null, used: 0, returned: 0, lots: [] }; out.push(by[key]); }
+      return by[key];
+    }
+    (planned || []).forEach(function (m) {
+      var r = row(String(m.mtrl || m.code), m.code, m.name);
+      r.planned = (r.planned || 0) + (parseFloat(m.qty) || 0); r.unit = m.unit || r.unit;
+    });
+    (moves || []).forEach(function (m) {
+      var r = row(String(m.mtrl || m.code), m.code, m.name), q = parseFloat(m.qty) || 0;
+      if (m.dir === 'out') r.returned += q; else r.used += q;
+      var lot = m.mtrlot != null && m.mtrlot !== '' ? String(m.mtrlot) : '';
+      if (lot && r.lots.indexOf(lot) < 0) r.lots.push(lot);
+    });
+    return out;
+  }
   function _date(v) {
     if (!v) return '';
     var d = v instanceof Date ? v : new Date(String(v).replace(' ', 'T'));
@@ -165,16 +185,27 @@
         var j = card.querySelector('[data-jump]');
         if (j) j.addEventListener('click', function () { close(); _ctx.onJump(o); });
         var seq = _reqSeq;
-        DataService.getOrderMaterials(orderId).then(function (mats) {
+        Promise.all([DataService.getOrderMaterials(orderId),
+                     DataService.getOrderMaterialMoves(orderId).catch(function (e) { console.warn('material moves:', e); return null; })])
+        .then(function (res) {
           if (seq !== _reqSeq || !_card) return;
+          var moves = res[1], rows = _mergeMaterials(res[0], moves || []);
           var box = card.querySelector('.mc-mat-body');
-          if (!mats || !mats.length) { box.textContent = 'Δεν υπάρχουν υλικά.'; return; }
+          if (!rows.length) { box.textContent = 'Δεν υπάρχουν υλικά.'; return; }
+          var usedKg = 0, retKg = 0;
+          (moves || []).forEach(function (m) { if (m.dir === 'out') retKg += parseFloat(m.qty) || 0; else usedKg += parseFloat(m.qty) || 0; });
           box.className = 'mc-mat-body';
-          box.innerHTML = '<table class="mc-rolls"><thead><tr><th>Κωδικός</th><th>Υλικό</th><th>Ποσ.</th></tr></thead><tbody>' +
-            mats.map(function (m) {
-              return '<tr><td>' + _esc(m.code) + '</td><td>' + _esc(m.name) + '</td><td class="n">' + _esc(_num(m.qty)) +
-                     (m.unit ? ' ' + _esc(m.unit) : '') + '</td></tr>';
-            }).join('') + '</tbody></table>';
+          box.innerHTML = (moves ? '<div class="mc-prod-sum">Ανάλωση <b>' + _num(usedKg) + '</b> κ. · Επιστροφή <b>' + _num(retKg) + '</b> κ.</div>' : '') +
+            '<table class="mc-rolls"><thead><tr><th>Κωδικός</th><th>Υλικό</th><th>Πλάνο</th>' +
+            (moves ? '<th>Ανάλ.</th><th>Επιστρ.</th>' : '') + '</tr></thead><tbody>' +
+            rows.map(function (m) {
+              return '<tr' + (m.planned == null ? ' title="Δεν υπάρχει στα υλικά της εντολής" style="font-style:italic"' : '') + '>' +
+                     '<td>' + _esc(m.code) + '</td><td>' + _esc(m.name) + (m.lots.length ? '<br><span class="mc-muted">lot ' + _esc(m.lots.join(', ')) + '</span>' : '') + '</td>' +
+                     '<td class="n">' + (m.planned == null ? '—' : _esc(_num(m.planned)) + (m.unit ? ' ' + _esc(m.unit) : '')) + '</td>' +
+                     (moves ? '<td class="n">' + (m.used ? _esc(_num(m.used)) : '—') + '</td><td class="n">' + (m.returned ? _esc(_num(m.returned)) : '—') + '</td>' : '') +
+                     '</tr>';
+            }).join('') + '</tbody></table>' +
+            (moves === null ? '<div class="mc-muted">Οι αναλώσεις / επιστροφές δεν είναι διαθέσιμες.</div>' : '');
         }).catch(function (e) {
           if (seq !== _reqSeq || !_card) return;
           card.querySelector('.mc-mat-body').textContent = 'Σφάλμα: ' + (e.message || e);
