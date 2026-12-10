@@ -22,6 +22,22 @@
     });
   }
 
+  function _autoMachines(order, opts) {
+    // Reservations and printing assignments must not silently switch machines.
+    var pref = order.machineId && (order.machineLocked || SchedulerEngine.isPrinting(order.phase))
+      ? order.machineId : null;
+    var ids = pref ? [pref] : (opts.phaseMachines[order.phase] || []);
+    return ids.map(function (id) {
+      return opts.machines.filter(function (m) { return m.id === id; })[0];
+    }).filter(Boolean);
+  }
+
+  function _usableAutoSpeed(order, machine) {
+    if (!(parseFloat(order.linearMetres) > 0)) return true;
+    var speed = Number(machine.averageSpeed);
+    return Number.isFinite(speed) && speed > 0;
+  }
+
   var SchedulerEngine = {
 
     // Pairs of overlapping orders on the same machine
@@ -132,6 +148,35 @@
     // Printing phases (Εκτύπωση: 1xxx) keep their machine as the suggested one
     isPrinting: function (phase) { return String(phase || '').charAt(0) === '1'; },
 
+    classifyAutoPlacement: function (candidates, opts) {
+      var eligible = Object.create(null), reasons = Object.create(null);
+      candidates.forEach(function (order) {
+        var machines = _autoMachines(order, opts);
+        eligible[order.id] = machines.filter(function (m) { return _usableAutoSpeed(order, m); });
+        if (!eligible[order.id].length) reasons[order.id] = machines.length ? 'speed' : 'machine';
+      });
+      // Keep later phases out when an unscheduled predecessor in this batch is blocked.
+      if (opts.chain) {
+        var changed;
+        do {
+          changed = false;
+          candidates.forEach(function (order) {
+            if (reasons[order.id]) return;
+            if (opts.chain.predecessors(order).some(function (p) { return !p.plannedEnd && reasons[p.id]; })) {
+              reasons[order.id] = 'predecessor';
+              changed = true;
+            }
+          });
+        } while (changed);
+      }
+      return {
+        ready: candidates.filter(function (o) { return !reasons[o.id]; }),
+        blocked: candidates.filter(function (o) { return !!reasons[o.id]; })
+          .map(function (o) { return { order: o, reason: reasons[o.id] }; }),
+        eligible: eligible
+      };
+    },
+
     // ── Smart auto-place (shift-aware) ────────────────────────────────────
     // Earliest delivery first; for each order the eligible machine that FINISHES earliest;
     // never before `minStart`, never before a predecessor's end, no overlaps, inside the week.
@@ -142,7 +187,8 @@
       _scheduled(opts.orders).forEach(function (o) { (blocks[o.machineId] = blocks[o.machineId] || []).push(o); });
       Object.keys(blocks).forEach(function (k) { blocks[k].sort(function (a, b) { return a.plannedStart - b.plannedStart; }); });
 
-      var list = candidates.slice().sort(function (a, b) {
+      var batch = SchedulerEngine.classifyAutoPlacement(candidates, opts);
+      var list = batch.ready.sort(function (a, b) {
         var da = a.deliveryDate ? +a.deliveryDate : Infinity, db = b.deliveryDate ? +b.deliveryDate : Infinity;
         return da - db || String(a.id).localeCompare(String(b.id));
       });
@@ -163,14 +209,7 @@
       var placedEnd = {};                  // id -> end ms of orders placed in this run
 
       list.forEach(function (order) {
-        // Reserved machine (FINDOC.BOOL01) → only that machine. Printing (phase 1xxx) with a machine →
-        // that machine is the suggested one and auto-place uses only it (the user may still move it by hand).
-        // Otherwise any machine of the phase.
-        var pref = order.machineId && (order.machineLocked || SchedulerEngine.isPrinting(order.phase)) ? order.machineId : null;
-        var ids = pref ? [pref] : (opts.phaseMachines[order.phase] || []);
-        var eligible = ids.map(function (id) {
-          return opts.machines.filter(function (m) { return m.id === id; })[0];
-        }).filter(Boolean);
+        var eligible = batch.eligible[order.id];
         var earliest = +opts.minStart;
         if (opts.chain) opts.chain.predecessors(order).forEach(function (p) {
           var pe = placedEnd[p.id] || (p.plannedEnd ? +p.plannedEnd : 0);

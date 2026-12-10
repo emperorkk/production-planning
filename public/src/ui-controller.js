@@ -1001,10 +1001,16 @@
   async function _autoPlace() {
     var candidates = _filteredUnscheduled();
     if (!candidates.length) { _toast('Δεν υπάρχουν μη προγραμματισμένες (με τα τρέχοντα φίλτρα)', 'warn'); return; }
-    if (!confirm('Αυτόματη τοποθέτηση ' + candidates.length + ' παραγγελιών' +
+    var batch = SchedulerEngine.classifyAutoPlacement(candidates, {
+      machines: state.machines, phaseMachines: state.phaseMachines, chain: state._chain
+    });
+    var skipped = _autoBlockedSummary(batch.blocked);
+    if (!batch.ready.length) { Soft1Bridge.warn(skipped); return; }
+    if (!confirm('Αυτόματη τοποθέτηση ' + batch.ready.length + ' παραγγελιών' +
                  (_filtersActive() || (els.orderSearch && els.orderSearch.value) ? ' (φιλτραρισμένες)' : '') +
                  ' στις διαθέσιμες βάρδιες της εβδομάδας;\nΌσες δεν χωράνε συνεχίζουν στις επόμενες εβδομάδες (έως ' + AUTO_AHEAD_WEEKS + ').' +
                  '\nΣειρά: νωρίτερη παράδοση πρώτα, μηχανή που τελειώνει νωρίτερα.' +
+                 (skipped ? '\n\n' + skipped : '') +
                  (state.calendarExists ? '' : '\n\nΗ εβδομάδα δεν έχει ημερολόγιο βαρδιών — θα δημιουργηθεί στο Soft1 από την προηγούμενη εβδομάδα.'))) return;
 
     // No CCCFXPCAL week → create it from the last existing week first, then plan on its shifts
@@ -1028,7 +1034,7 @@
     var now = new Date();
     var minStart = now > state.weekStart ? now : state.weekStart;
     var weekEnd = new Date(state.weekStart); weekEnd.setDate(weekEnd.getDate() + 7);
-    var placements = SchedulerEngine.autoPlace(candidates, {
+    var placements = SchedulerEngine.autoPlace(batch.ready, {
       orders: state.orders, machines: state.machines, phaseMachines: state.phaseMachines,
       weekStart: state.weekStart, weekEnd: weekEnd, minStart: minStart, chain: state._chain,
       workMinutes: function (o, m) { return DataService.computeWorkMinutes(o, m); }
@@ -1037,7 +1043,7 @@
     _applyPlacements(placements);
     var perWeek = [{ label: 'αυτή την εβδομάδα', n: placements.length }];
     var placedIds = {}; placements.forEach(function (p) { placedIds[p.order.id] = true; });
-    var leftovers = candidates.filter(function (o) { return !placedIds[o.id]; });
+    var leftovers = batch.ready.filter(function (o) { return !placedIds[o.id]; });
 
     // What does not fit → the following weeks (their shifts + the orders already planned there).
     // A week without a CCCFXPCAL calendar → ask once, then create it (and later ones) from the last existing week.
@@ -1102,9 +1108,21 @@
         .map(function (w) { return w.label + ' ' + w.n; }).join(', ') : '') +
       (created.length ? '.\nΔημιουργήθηκαν ημερολόγια: ' + created.join(', ') : '') +
       (leftovers.length ? '.\nΔεν τοποθετήθηκαν ' + leftovers.length + ' (' + stopReason + ').' : '.') +
+      (skipped ? '\n' + skipped : '') +
       (perWeek.length > 1 ? '\nΟι επόμενες εβδομάδες αποθηκεύονται με «Αποθήκευση»· δείτε τες με →.' : '');
-    if (perWeek.length > 1 || leftovers.length || created.length) Soft1Bridge.warn(msg);
+    if (perWeek.length > 1 || leftovers.length || created.length || skipped) Soft1Bridge.warn(msg);
     else _toast(msg, total ? 'success' : 'warn');
+  }
+
+  function _autoBlockedSummary(blocked) {
+    if (!blocked.length) return '';
+    var counts = { speed: 0, machine: 0, predecessor: 0 };
+    blocked.forEach(function (b) { counts[b.reason]++; });
+    return 'Εκτός αυτόματης τοποθέτησης: ' + blocked.length + '.\n' + [
+      counts.speed ? counts.speed + ': καμία επιλέξιμη μηχανή με έγκυρη ταχύτητα.' : '',
+      counts.machine ? counts.machine + ': δεν βρέθηκε επιλέξιμη μηχανή.' : '',
+      counts.predecessor ? counts.predecessor + ': έχει αποκλειστεί προηγούμενη φάση.' : ''
+    ].filter(Boolean).join('\n');
   }
 
   function _applyPlacements(placements) {
